@@ -13,6 +13,7 @@
   button:active { background: #444c5e; }
   button.primary { background: #ff6d00; color: #fff; font-weight: 700; border-color: #ff6d00; }
   button.active { background: #2e7d32; border-color: #4caf50; }
+  button.sync-armed { background: #d32f2f; border-color: #ff5252; font-weight: 700; }
   .group { display: flex; align-items: center; gap: 4px; background: #252525; padding: 3px 6px; border-radius: 6px; font-size: 12px; }
   .label { color: #aaa; font-size: 12px; }
   #score-wrap { flex: 1; overflow-y: auto; background: #ffffff; color: #000; padding: 12px 10px 100px 10px; position: relative; }
@@ -53,15 +54,19 @@
   <div class="group">
     <span class="label">BPM:</span>
     <button onclick="changeBpm(-1)">-</button>
-    <span id="bpm-val">120</span>
+    <span id="bpm-val">100</span>
     <button onclick="changeBpm(1)">+</button>
-    <button onclick="autoBpm()" title="Ses süresine göre otomatik BPM">Oto</button>
+    <button onclick="autoBpm()">Oto</button>
   </div>
   <div class="group">
     <span class="label">Kayma:</span>
     <button onclick="changeOffset(-0.2)">-0.2s</button>
     <span id="off-val">0.0s</span>
     <button onclick="changeOffset(0.2)">+0.2s</button>
+  </div>
+  <div class="group">
+    <button id="sync-btn" onclick="toggleSyncMode()">📍 Eşitle (0)</button>
+    <button onclick="clearSyncPoints()" title="Senkron noktalarını sil">✕</button>
   </div>
   <span id="status">XML ve Ses seçin</span>
 </div>
@@ -96,6 +101,7 @@
   const seekEl = document.getElementById('seek');
   const timeEl = document.getElementById('time-display');
   const playBtn = document.getElementById('play-btn');
+  const syncBtn = document.getElementById('sync-btn');
   const scoreWrap = document.getElementById('score-wrap');
   const scoreContainer = document.getElementById('score-container');
 
@@ -104,9 +110,11 @@
   let steps = [];
   let activeStepIdx = -1;
   let lastLineY = -1;
-  let bpm = Number(localStorage.getItem('ss_bpm') || 110);
+  let bpm = Number(localStorage.getItem('ss_bpm') || 100);
   let offsetSec = Number(localStorage.getItem('ss_off') || 0);
   let zoom = Number(localStorage.getItem('ss_zoom') || 1.0);
+  let syncPoints = JSON.parse(localStorage.getItem('ss_syncpoints') || '[]');
+  let syncMode = false;
   let loopA = null, loopB = null;
   let rafId = null;
 
@@ -114,6 +122,8 @@
     document.getElementById('bpm-val').textContent = Math.round(bpm);
     document.getElementById('off-val').textContent = offsetSec.toFixed(1) + 's';
     document.getElementById('zoom-val').textContent = Math.round(zoom * 100) + '%';
+    syncBtn.textContent = syncMode ? '📍 Notaya Dokun!' : `📍 Eşitle (${syncPoints.length})`;
+    syncBtn.classList.toggle('sync-armed', syncMode);
   }
   updateUiValues();
 
@@ -122,6 +132,71 @@
     const m = Math.floor(s / 60);
     const sec = Math.floor(s % 60).toString().padStart(2, '0');
     return `${m}:${sec}`;
+  }
+
+  function timeToQ(t) {
+    if (syncPoints.length === 0) {
+      return ((t - offsetSec) * bpm) / 60.0;
+    }
+    if (syncPoints.length === 1) {
+      const p = syncPoints[0];
+      return p.q + ((t - p.t) * bpm) / 60.0;
+    }
+    if (t <= syncPoints[0].t) {
+      const p0 = syncPoints[0], p1 = syncPoints[1];
+      const slope = (p1.q - p0.q) / Math.max(0.01, p1.t - p0.t);
+      return p0.q + (t - p0.t) * slope;
+    }
+    for (let i = 0; i < syncPoints.length - 1; i++) {
+      const p0 = syncPoints[i], p1 = syncPoints[i + 1];
+      if (t >= p0.t && t <= p1.t) {
+        const frac = (t - p0.t) / Math.max(0.01, p1.t - p0.t);
+        return p0.q + frac * (p1.q - p0.q);
+      }
+    }
+    const p0 = syncPoints[syncPoints.length - 2], p1 = syncPoints[syncPoints.length - 1];
+    const slope = (p1.q - p0.q) / Math.max(0.01, p1.t - p0.t);
+    return p1.q + (t - p1.t) * slope;
+  }
+
+  function qToTime(q) {
+    if (syncPoints.length === 0) {
+      return offsetSec + (q * 60.0) / bpm;
+    }
+    if (syncPoints.length === 1) {
+      const p = syncPoints[0];
+      return p.t + ((q - p.q) * 60.0) / bpm;
+    }
+    if (q <= syncPoints[0].q) {
+      const p0 = syncPoints[0], p1 = syncPoints[1];
+      const inv = (p1.t - p0.t) / Math.max(0.001, p1.q - p0.q);
+      return p0.t + (q - p0.q) * inv;
+    }
+    for (let i = 0; i < syncPoints.length - 1; i++) {
+      const p0 = syncPoints[i], p1 = syncPoints[i + 1];
+      if (q >= p0.q && q <= p1.q) {
+        const frac = (q - p0.q) / Math.max(0.001, p1.q - p0.q);
+        return p0.t + frac * (p1.t - p0.t);
+      }
+    }
+    const p0 = syncPoints[syncPoints.length - 2], p1 = syncPoints[syncPoints.length - 1];
+    const inv = (p1.t - p0.t) / Math.max(0.001, p1.q - p0.q);
+    return p1.t + (q - p1.q) * inv;
+  }
+
+  function toggleSyncMode() {
+    syncMode = !syncMode;
+    updateUiValues();
+    statusEl.textContent = syncMode ? 'Sesin şu an olduğu notaya dokun' : 'Normal mod';
+  }
+
+  function clearSyncPoints() {
+    syncPoints = [];
+    syncMode = false;
+    localStorage.setItem('ss_syncpoints', '[]');
+    updateUiValues();
+    syncPlayheadToTime(audio.currentTime || 0);
+    statusEl.textContent = 'Senkron noktaları temizlendi';
   }
 
   function clearActiveNotes() {
@@ -177,7 +252,6 @@
     }
   }
 
-  // Notaya dokunarak o noktaya zıplama
   scoreContainer.addEventListener('click', (e) => {
     if (!steps.length || !audio.src) return;
     const rect = scoreContainer.getBoundingClientRect();
@@ -199,7 +273,20 @@
     }
     if (!best) return;
 
-    let targetTime = offsetSec + (best.q * 60.0) / bpm;
+    if (syncMode) {
+      const t = audio.currentTime;
+      syncPoints = syncPoints.filter(p => Math.abs(p.t - t) > 2.0 && Math.abs(p.q - best.q) > 0.5);
+      syncPoints.push({ t, q: best.q });
+      syncPoints.sort((a, b) => a.t - b.t);
+      localStorage.setItem('ss_syncpoints', JSON.stringify(syncPoints));
+      syncMode = false;
+      updateUiValues();
+      syncPlayheadToTime(t);
+      statusEl.textContent = `Kilitlendi (${fmt(t)}) - Toplam ${syncPoints.length} nokta`;
+      return;
+    }
+
+    let targetTime = qToTime(best.q);
     targetTime = Math.max(0, Math.min(audio.duration || targetTime, targetTime));
     audio.currentTime = targetTime;
     lastLineY = best.y;
@@ -252,7 +339,7 @@
 
   function syncPlayheadToTime(t) {
     if (!playhead || !steps.length) return;
-    const targetQ = ((t - offsetSec) * bpm) / 60.0;
+    const targetQ = timeToQ(t);
 
     let i = 0;
     for (let k = 0; k < steps.length; k++) {
@@ -348,9 +435,9 @@
 
   function changeBpm(delta) {
     const t = audio.currentTime || 0;
-    const curQ = ((t - offsetSec) * bpm) / 60.0;
+    const curQ = timeToQ(t);
     bpm = Math.max(40, Math.min(240, bpm + delta));
-    if (t > 0.5) {
+    if (t > 0.5 && syncPoints.length === 0) {
       offsetSec = Math.round((t - (curQ * 60.0) / bpm) * 10) / 10;
     }
     localStorage.setItem('ss_bpm', bpm);
