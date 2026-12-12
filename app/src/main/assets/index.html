@@ -30,6 +30,10 @@
     display: none;
     will-change: transform;
   }
+  .active-note, .active-note * {
+    fill: #ff6d00 !important;
+    stroke: #ff6d00 !important;
+  }
   #status { font-size: 12px; color: #ffb74d; margin-left: auto; max-width: 240px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   #seek { flex: 1; min-width: 140px; accent-color: #ff6d00; }
   #time-display { font-variant-numeric: tabular-nums; font-size: 12px; min-width: 82px; text-align: center; }
@@ -97,6 +101,7 @@
   let osmd = null;
   let playhead = null;
   let steps = [];
+  let activeStepIdx = -1;
   let lastLineY = -1;
   let bpm = Number(localStorage.getItem('ss_bpm') || 120);
   let offsetSec = Number(localStorage.getItem('ss_off') || 0);
@@ -115,8 +120,16 @@
     return `${m}:${sec}`;
   }
 
+  function clearActiveNotes() {
+    if (activeStepIdx >= 0 && steps[activeStepIdx]) {
+      steps[activeStepIdx].els.forEach(el => el.classList.remove('active-note'));
+    }
+    activeStepIdx = -1;
+  }
+
   function buildTimeline() {
     if (!osmd) return;
+    clearActiveNotes();
     if (!playhead) {
       playhead = document.createElement('div');
       playhead.id = 'playhead';
@@ -131,11 +144,23 @@
       const ts = osmd.cursor.Iterator.currentTimeStamp;
       const q = ts ? ts.RealValue * 4.0 : 0;
       const el = osmd.cursor.cursorElement;
+      const els = [];
+      try {
+        const gNotes = osmd.cursor.GNotesUnderCursor();
+        if (gNotes) {
+          for (const gn of gNotes) {
+            const svgEl = gn.getSVGGElement
+              ? gn.getSVGGElement()
+              : (gn.vfnote && gn.vfnote[0] && gn.vfnote[0].attrs ? gn.vfnote[0].attrs.el : null);
+            if (svgEl) els.push(svgEl);
+          }
+        }
+      } catch (_) {}
       if (el) {
         const x = el.offsetLeft + (el.offsetWidth * 0.2);
         const y = el.offsetTop;
         const h = Math.max(el.offsetHeight, 60);
-        steps.push({ q, x, y, h });
+        steps.push({ q, x, y, h, els });
       }
       osmd.cursor.next();
       guard++;
@@ -198,6 +223,14 @@
     for (let k = 0; k < steps.length; k++) {
       if (steps[k].q <= targetQ) i = k;
       else break;
+    }
+
+    if (i !== activeStepIdx) {
+      if (activeStepIdx >= 0 && steps[activeStepIdx]) {
+        steps[activeStepIdx].els.forEach(el => el.classList.remove('active-note'));
+      }
+      steps[i].els.forEach(el => el.classList.add('active-note'));
+      activeStepIdx = i;
     }
 
     const cur = steps[i];
