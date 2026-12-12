@@ -16,7 +16,7 @@
   .group { display: flex; align-items: center; gap: 4px; background: #252525; padding: 3px 6px; border-radius: 6px; font-size: 12px; }
   .label { color: #aaa; font-size: 12px; }
   #score-wrap { flex: 1; overflow-y: auto; background: #ffffff; color: #000; padding: 12px 10px 100px 10px; position: relative; }
-  #score-container { position: relative; }
+  #score-container { position: relative; cursor: pointer; }
   #playhead {
     position: absolute;
     top: 0;
@@ -55,6 +55,7 @@
     <button onclick="changeBpm(-1)">-</button>
     <span id="bpm-val">120</span>
     <button onclick="changeBpm(1)">+</button>
+    <button onclick="autoBpm()" title="Ses süresine göre otomatik BPM">Oto</button>
   </div>
   <div class="group">
     <span class="label">Kayma:</span>
@@ -103,15 +104,18 @@
   let steps = [];
   let activeStepIdx = -1;
   let lastLineY = -1;
-  let bpm = Number(localStorage.getItem('ss_bpm') || 120);
+  let bpm = Number(localStorage.getItem('ss_bpm') || 110);
   let offsetSec = Number(localStorage.getItem('ss_off') || 0);
   let zoom = Number(localStorage.getItem('ss_zoom') || 1.0);
   let loopA = null, loopB = null;
   let rafId = null;
 
-  document.getElementById('bpm-val').textContent = bpm;
-  document.getElementById('off-val').textContent = offsetSec.toFixed(1) + 's';
-  document.getElementById('zoom-val').textContent = Math.round(zoom * 100) + '%';
+  function updateUiValues() {
+    document.getElementById('bpm-val').textContent = Math.round(bpm);
+    document.getElementById('off-val').textContent = offsetSec.toFixed(1) + 's';
+    document.getElementById('zoom-val').textContent = Math.round(zoom * 100) + '%';
+  }
+  updateUiValues();
 
   function fmt(s) {
     if (!isFinite(s)) return '0:00';
@@ -172,6 +176,37 @@
       syncPlayheadToTime(audio.currentTime || 0);
     }
   }
+
+  // Notaya dokunarak o noktaya zıplama
+  scoreContainer.addEventListener('click', (e) => {
+    if (!steps.length || !audio.src) return;
+    const rect = scoreContainer.getBoundingClientRect();
+    const cx = e.clientX - rect.left;
+    const cy = e.clientY - rect.top;
+
+    let best = null;
+    let bestDist = Infinity;
+    for (const s of steps) {
+      const midY = s.y + s.h * 0.5;
+      const dy = Math.abs(cy - midY);
+      if (dy > s.h * 0.9) continue;
+      const dx = Math.abs(cx - s.x);
+      const d = dx + dy * 3;
+      if (d < bestDist) {
+        bestDist = d;
+        best = s;
+      }
+    }
+    if (!best) return;
+
+    let targetTime = offsetSec + (best.q * 60.0) / bpm;
+    targetTime = Math.max(0, Math.min(audio.duration || targetTime, targetTime));
+    audio.currentTime = targetTime;
+    lastLineY = best.y;
+    seekEl.value = targetTime;
+    timeEl.textContent = `${fmt(targetTime)} / ${fmt(audio.duration)}`;
+    syncPlayheadToTime(targetTime);
+  });
 
   async function loadScoreFromApp() {
     try {
@@ -298,24 +333,43 @@
     statusEl.textContent = `Hız: ${rate}x`;
   }
 
-  function changeBpm(delta) {
-    bpm = Math.max(40, Math.min(240, bpm + delta));
+  function autoBpm() {
+    if (!steps.length || !audio.duration) { statusEl.textContent = 'Önce XML ve Ses yükleyin'; return; }
+    const totalQ = steps[steps.length - 1].q;
+    if (totalQ <= 0) return;
+    bpm = Math.round((totalQ * 60.0) / audio.duration);
+    offsetSec = 0;
     localStorage.setItem('ss_bpm', bpm);
-    document.getElementById('bpm-val').textContent = bpm;
+    localStorage.setItem('ss_off', offsetSec);
+    updateUiValues();
     syncPlayheadToTime(audio.currentTime);
+    statusEl.textContent = `Oto BPM: ${bpm}`;
+  }
+
+  function changeBpm(delta) {
+    const t = audio.currentTime || 0;
+    const curQ = ((t - offsetSec) * bpm) / 60.0;
+    bpm = Math.max(40, Math.min(240, bpm + delta));
+    if (t > 0.5) {
+      offsetSec = Math.round((t - (curQ * 60.0) / bpm) * 10) / 10;
+    }
+    localStorage.setItem('ss_bpm', bpm);
+    localStorage.setItem('ss_off', offsetSec);
+    updateUiValues();
+    syncPlayheadToTime(t);
   }
 
   function changeOffset(delta) {
     offsetSec = Math.round((offsetSec + delta) * 10) / 10;
     localStorage.setItem('ss_off', offsetSec);
-    document.getElementById('off-val').textContent = offsetSec.toFixed(1) + 's';
+    updateUiValues();
     syncPlayheadToTime(audio.currentTime);
   }
 
   function changeZoom(delta) {
     zoom = Math.max(0.5, Math.min(2.0, Math.round((zoom + delta) * 10) / 10));
     localStorage.setItem('ss_zoom', zoom);
-    document.getElementById('zoom-val').textContent = Math.round(zoom * 100) + '%';
+    updateUiValues();
     if (osmd) { osmd.zoom = zoom; osmd.render(); buildTimeline(); }
   }
 
