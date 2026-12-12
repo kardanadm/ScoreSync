@@ -11,13 +11,25 @@
   .bar-bottom { border-top: 1px solid #333; border-bottom: none; }
   button { background: #2d323e; color: #fff; border: 1px solid #444; border-radius: 6px; padding: 7px 11px; font-size: 13px; cursor: pointer; }
   button:active { background: #444c5e; }
-  button.primary { background: #ff8a00; color: #111; font-weight: 700; border-color: #ff8a00; }
+  button.primary { background: #ff6d00; color: #fff; font-weight: 700; border-color: #ff6d00; }
   button.active { background: #2e7d32; border-color: #4caf50; }
   .group { display: flex; align-items: center; gap: 4px; background: #252525; padding: 3px 6px; border-radius: 6px; font-size: 12px; }
   .label { color: #aaa; font-size: 12px; }
-  #score-wrap { flex: 1; overflow-y: auto; background: #ffffff; color: #000; padding: 12px 10px 80px 10px; position: relative; }
+  #score-wrap { flex: 1; overflow-y: auto; background: #ffffff; color: #000; padding: 12px 10px 100px 10px; position: relative; }
+  #score-container { position: relative; }
+  #playhead {
+    position: absolute;
+    width: 3px;
+    background: #ff6d00;
+    border-radius: 2px;
+    box-shadow: 0 0 6px rgba(255, 109, 0, 0.55);
+    pointer-events: none;
+    z-index: 99;
+    display: none;
+    will-change: transform;
+  }
   #status { font-size: 12px; color: #ffb74d; margin-left: auto; max-width: 240px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  #seek { flex: 1; min-width: 140px; accent-color: #ff8a00; }
+  #seek { flex: 1; min-width: 140px; accent-color: #ff6d00; }
   #time-display { font-variant-numeric: tabular-nums; font-size: 12px; min-width: 82px; text-align: center; }
 </style>
 </head>
@@ -55,7 +67,7 @@
   <button class="primary" id="play-btn" onclick="togglePlay()">▶ Oynat</button>
   <button onclick="restart()">⏮</button>
   <span id="time-display">0:00 / 0:00</span>
-  <input type="range" id="seek" min="0" max="100" value="0" step="0.1" oninput="onSeek(this.value)" />
+  <input type="range" id="seek" min="0" max="100" value="0" step="0.05" oninput="onSeek(this.value)" />
   <div class="group">
     <span class="label">Hız:</span>
     <button onclick="setSpeed(0.75)">0.75x</button>
@@ -77,10 +89,13 @@
   const seekEl = document.getElementById('seek');
   const timeEl = document.getElementById('time-display');
   const playBtn = document.getElementById('play-btn');
+  const scoreWrap = document.getElementById('score-wrap');
+  const scoreContainer = document.getElementById('score-container');
 
   let osmd = null;
+  let playhead = null;
   let steps = [];
-  let currentStep = 0;
+  let lastLineY = -1;
   let bpm = Number(localStorage.getItem('ss_bpm') || 120);
   let offsetSec = Number(localStorage.getItem('ss_off') || 0);
   let zoom = Number(localStorage.getItem('ss_zoom') || 1.0);
@@ -98,6 +113,39 @@
     return `${m}:${sec}`;
   }
 
+  function buildTimeline() {
+    if (!osmd) return;
+    if (!playhead) {
+      playhead = document.createElement('div');
+      playhead.id = 'playhead';
+    }
+    scoreContainer.appendChild(playhead);
+
+    osmd.cursor.reset();
+    osmd.cursor.show();
+    steps = [];
+    let guard = 0;
+    while (!osmd.cursor.Iterator.EndReached && guard < 25000) {
+      const ts = osmd.cursor.Iterator.currentTimeStamp;
+      const q = ts ? ts.RealValue * 4.0 : 0;
+      const el = osmd.cursor.cursorElement;
+      if (el) {
+        const x = el.offsetLeft + (el.offsetWidth * 0.2);
+        const y = el.offsetTop;
+        const h = Math.max(el.offsetHeight, 60);
+        steps.push({ q, x, y, h });
+      }
+      osmd.cursor.next();
+      guard++;
+    }
+    osmd.cursor.hide();
+    lastLineY = -1;
+    if (steps.length) {
+      playhead.style.display = 'block';
+      syncPlayheadToTime(audio.currentTime || 0);
+    }
+  }
+
   async function loadScoreFromApp() {
     try {
       statusEl.textContent = 'Nota yükleniyor...';
@@ -105,27 +153,14 @@
         osmd = new opensheetmusicdisplay.OpenSheetMusicDisplay('score-container', {
           autoResize: true,
           drawTitle: true,
-          followCursor: true
+          followCursor: false
         });
       }
       const url = 'https://appassets.androidplatform.net/user/score.xml?t=' + Date.now();
       await osmd.load(url);
       osmd.zoom = zoom;
       osmd.render();
-
-      osmd.cursor.hide();
-      osmd.cursor.reset();
-      steps = [];
-      let guard = 0;
-      while (!osmd.cursor.Iterator.EndReached && guard < 25000) {
-        const rv = osmd.cursor.Iterator.currentTimeStamp ? osmd.cursor.Iterator.currentTimeStamp.RealValue : 0;
-        steps.push(rv * 4.0);
-        osmd.cursor.next();
-        guard++;
-      }
-      osmd.cursor.reset();
-      osmd.cursor.show();
-      currentStep = 0;
+      buildTimeline();
       statusEl.textContent = `Nota hazır (${steps.length} adım)`;
     } catch (e) {
       statusEl.textContent = 'Nota hatası: ' + e.message;
@@ -150,36 +185,37 @@
     }
   }
 
-  window.onScorePicked = (name) => {
-    statusEl.textContent = name;
-    loadScoreFromApp();
-  };
+  window.onScorePicked = (name) => { statusEl.textContent = name; loadScoreFromApp(); };
+  window.onAudioPicked = (name) => { statusEl.textContent = name; loadAudioFromApp(); };
 
-  window.onAudioPicked = (name) => {
-    statusEl.textContent = name;
-    loadAudioFromApp();
-  };
-
-  function syncCursorToTime(t) {
-    if (!osmd || !steps.length) return;
+  function syncPlayheadToTime(t) {
+    if (!playhead || !steps.length) return;
     const targetQ = ((t - offsetSec) * bpm) / 60.0;
-    let targetIdx = 0;
-    for (let i = 0; i < steps.length; i++) {
-      if (steps[i] <= targetQ) targetIdx = i;
+
+    let i = 0;
+    for (let k = 0; k < steps.length; k++) {
+      if (steps[k].q <= targetQ) i = k;
       else break;
     }
-    if (targetIdx === currentStep) return;
 
-    if (targetIdx < currentStep) {
-      osmd.cursor.reset();
-      currentStep = 0;
+    const cur = steps[i];
+    const next = steps[i + 1];
+    let x = cur.x;
+    const y = cur.y;
+    const h = cur.h;
+
+    if (next && Math.abs(next.y - cur.y) < 30 && next.q > cur.q) {
+      const frac = Math.max(0, Math.min(1, (targetQ - cur.q) / (next.q - cur.q)));
+      x = cur.x + (next.x - cur.x) * frac;
     }
-    while (currentStep < targetIdx && !osmd.cursor.Iterator.EndReached) {
-      osmd.cursor.next();
-      currentStep++;
-    }
-    if (osmd.cursor.cursorElement) {
-      osmd.cursor.cursorElement.scrollIntoView({ behavior: 'smooth', block: 'center' });
+
+    playhead.style.height = h + 'px';
+    playhead.style.transform = `translate3d(${x}px, ${y}px, 0)`;
+
+    if (Math.abs(y - lastLineY) > 30) {
+      lastLineY = y;
+      const targetScroll = Math.max(0, y - scoreWrap.clientHeight * 0.28);
+      scoreWrap.scrollTo({ top: targetScroll, behavior: 'smooth' });
     }
   }
 
@@ -189,7 +225,7 @@
     }
     seekEl.value = audio.currentTime;
     timeEl.textContent = `${fmt(audio.currentTime)} / ${fmt(audio.duration)}`;
-    syncCursorToTime(audio.currentTime);
+    syncPlayheadToTime(audio.currentTime);
     if (!audio.paused) rafId = requestAnimationFrame(tick);
   }
 
@@ -208,14 +244,16 @@
 
   function restart() {
     audio.currentTime = loopA !== null ? loopA : 0;
-    syncCursorToTime(audio.currentTime);
+    lastLineY = -1;
+    syncPlayheadToTime(audio.currentTime);
     timeEl.textContent = `${fmt(audio.currentTime)} / ${fmt(audio.duration)}`;
     seekEl.value = audio.currentTime;
   }
 
   function onSeek(val) {
     audio.currentTime = Number(val);
-    syncCursorToTime(audio.currentTime);
+    lastLineY = -1;
+    syncPlayheadToTime(audio.currentTime);
     timeEl.textContent = `${fmt(audio.currentTime)} / ${fmt(audio.duration)}`;
   }
 
@@ -229,21 +267,21 @@
     bpm = Math.max(40, Math.min(240, bpm + delta));
     localStorage.setItem('ss_bpm', bpm);
     document.getElementById('bpm-val').textContent = bpm;
-    syncCursorToTime(audio.currentTime);
+    syncPlayheadToTime(audio.currentTime);
   }
 
   function changeOffset(delta) {
     offsetSec = Math.round((offsetSec + delta) * 10) / 10;
     localStorage.setItem('ss_off', offsetSec);
     document.getElementById('off-val').textContent = offsetSec.toFixed(1) + 's';
-    syncCursorToTime(audio.currentTime);
+    syncPlayheadToTime(audio.currentTime);
   }
 
   function changeZoom(delta) {
     zoom = Math.max(0.5, Math.min(2.0, Math.round((zoom + delta) * 10) / 10));
     localStorage.setItem('ss_zoom', zoom);
     document.getElementById('zoom-val').textContent = Math.round(zoom * 100) + '%';
-    if (osmd) { osmd.zoom = zoom; osmd.render(); osmd.cursor.show(); }
+    if (osmd) { osmd.zoom = zoom; osmd.render(); buildTimeline(); }
   }
 
   function setLoopA() {
