@@ -52,6 +52,13 @@
     <button onclick="changeZoom(0.1)">+</button>
   </div>
   <div class="group">
+    <span class="label">BPM:</span>
+    <button onclick="changeBpm(-1)">-</button>
+    <span id="bpm-val">120</span>
+    <button onclick="changeBpm(1)">+</button>
+    <button onclick="autoBpm()">Oto</button>
+  </div>
+  <div class="group">
     <span class="label">Kayma:</span>
     <button onclick="changeOffset(-0.2)">-0.2s</button>
     <span id="off-val">0.0s</span>
@@ -101,10 +108,11 @@
   let osmd = null;
   let playhead = null;
   let steps = [];
-  let measureTempos = {};
-  let xmlTempoCount = 0;
+  let measureMeta = {}; // mNum -> { tempo, expectedQ }
+  let baseXmlBpm = 120;
   let activeStepIdx = -1;
   let lastLineY = -1;
+  let bpm = Number(localStorage.getItem('ss_bpm') || 120);
   let offsetSec = Number(localStorage.getItem('ss_off') || 0);
   let zoom = Number(localStorage.getItem('ss_zoom') || 1.0);
   let syncPoints = JSON.parse(localStorage.getItem('ss_syncpoints') || '[]');
@@ -113,6 +121,7 @@
   let rafId = null;
 
   function updateUiValues() {
+    document.getElementById('bpm-val').textContent = Math.round(bpm);
     document.getElementById('off-val').textContent = offsetSec.toFixed(1) + 's';
     document.getElementById('zoom-val').textContent = Math.round(zoom * 100) + '%';
     syncBtn.textContent = syncMode ? '📍 Notaya Dokun!' : `📍 Eşitle (${syncPoints.length})`;
@@ -127,67 +136,79 @@
     return `${m}:${sec}`;
   }
 
-  function parseXmlTempos(xmlText) {
-    measureTempos = {};
-    xmlTempoCount = 0;
+  function parseXmlMeta(xmlText) {
+    measureMeta = {};
+    baseXmlBpm = 120;
     try {
       const doc = new DOMParser().parseFromString(xmlText, 'text/xml');
       const part = doc.querySelector('part') || doc;
       const measures = part.querySelectorAll('measure');
       let lastTempo = 120;
+      let foundFirstTempo = false;
+      let expectedQ = 4.0;
+
       measures.forEach((mEl, idx) => {
         const mNum = Number(mEl.getAttribute('number')) || (idx + 1);
+        const beatsEl = mEl.querySelector('time > beats');
+        const typeEl = mEl.querySelector('time > beat-type');
+        if (beatsEl && typeEl) {
+          const b = parseFloat(beatsEl.textContent);
+          const bt = parseFloat(typeEl.textContent);
+          if (isFinite(b) && isFinite(bt) && bt > 0) {
+            expectedQ = (b * 4.0) / bt;
+          }
+        }
         const soundEl = mEl.querySelector('sound[tempo]');
         if (soundEl) {
           const val = parseFloat(soundEl.getAttribute('tempo'));
           if (isFinite(val) && val > 0) {
-            if (val !== lastTempo || xmlTempoCount === 0) xmlTempoCount++;
+            if (!foundFirstTempo) { baseXmlBpm = val; foundFirstTempo = true; }
             lastTempo = val;
           }
         }
-        measureTempos[mNum] = lastTempo;
+        measureMeta[mNum] = { tempo: lastTempo, expectedQ };
       });
     } catch (_) {}
   }
 
-  function audioToScoreTime(t) {
-    if (syncPoints.length === 0) return t - offsetSec;
-    if (syncPoints.length === 1) return syncPoints[0].s + (t - syncPoints[0].t);
+  function timeToQ(t) {
+    if (syncPoints.length === 0) return ((t - offsetSec) * bpm) / 60.0;
+    if (syncPoints.length === 1) return syncPoints[0].q + ((t - syncPoints[0].t) * bpm) / 60.0;
     if (t <= syncPoints[0].t) {
       const p0 = syncPoints[0], p1 = syncPoints[1];
-      const slope = (p1.s - p0.s) / Math.max(0.01, p1.t - p0.t);
-      return p0.s + (t - p0.t) * slope;
+      const slope = (p1.q - p0.q) / Math.max(0.01, p1.t - p0.t);
+      return p0.q + (t - p0.t) * slope;
     }
     for (let i = 0; i < syncPoints.length - 1; i++) {
       const p0 = syncPoints[i], p1 = syncPoints[i + 1];
       if (t >= p0.t && t <= p1.t) {
         const frac = (t - p0.t) / Math.max(0.01, p1.t - p0.t);
-        return p0.s + frac * (p1.s - p0.s);
+        return p0.q + frac * (p1.q - p0.q);
       }
     }
     const p0 = syncPoints[syncPoints.length - 2], p1 = syncPoints[syncPoints.length - 1];
-    const slope = (p1.s - p0.s) / Math.max(0.01, p1.t - p0.t);
-    return p1.s + (t - p1.t) * slope;
+    const slope = (p1.q - p0.q) / Math.max(0.01, p1.t - p0.t);
+    return p1.q + (t - p1.t) * slope;
   }
 
-  function scoreToAudioTime(s) {
-    if (syncPoints.length === 0) return s + offsetSec;
-    if (syncPoints.length === 1) return syncPoints[0].t + (s - syncPoints[0].s);
-    if (s <= syncPoints[0].s) {
+  function qToTime(q) {
+    if (syncPoints.length === 0) return offsetSec + (q * 60.0) / bpm;
+    if (syncPoints.length === 1) return syncPoints[0].t + ((q - syncPoints[0].q) * 60.0) / bpm;
+    if (q <= syncPoints[0].q) {
       const p0 = syncPoints[0], p1 = syncPoints[1];
-      const inv = (p1.t - p0.t) / Math.max(0.01, p1.s - p0.s);
-      return p0.t + (s - p0.s) * inv;
+      const inv = (p1.t - p0.t) / Math.max(0.001, p1.q - p0.q);
+      return p0.t + (q - p0.q) * inv;
     }
     for (let i = 0; i < syncPoints.length - 1; i++) {
       const p0 = syncPoints[i], p1 = syncPoints[i + 1];
-      if (s >= p0.s && s <= p1.s) {
-        const frac = (s - p0.s) / Math.max(0.01, p1.s - p0.s);
+      if (q >= p0.q && q <= p1.q) {
+        const frac = (q - p0.q) / Math.max(0.001, p1.q - p0.q);
         return p0.t + frac * (p1.t - p0.t);
       }
     }
     const p0 = syncPoints[syncPoints.length - 2], p1 = syncPoints[syncPoints.length - 1];
-    const inv = (p1.t - p0.t) / Math.max(0.01, p1.s - p0.s);
-    return p1.t + (s - p1.s) * inv;
+    const inv = (p1.t - p0.t) / Math.max(0.001, p1.q - p0.q);
+    return p1.t + (q - p1.q) * inv;
   }
 
   function toggleSyncMode() {
@@ -223,26 +244,14 @@
 
     osmd.cursor.reset();
     osmd.cursor.show();
-    steps = [];
+    const raw = [];
     let guard = 0;
-    let curBpm = measureTempos[1] || 120;
-    let prevQ = 0;
-    let cumSec = 0;
 
     while (!osmd.cursor.Iterator.EndReached && guard < 25000) {
       const ts = osmd.cursor.Iterator.currentTimeStamp;
-      const q = ts ? ts.RealValue * 4.0 : 0;
+      const rawQ = ts ? ts.RealValue * 4.0 : 0;
       const m = osmd.cursor.Iterator.CurrentMeasure;
-      const mNum = m ? m.MeasureNumber : null;
-      if (mNum && measureTempos[mNum]) {
-        curBpm = measureTempos[mNum];
-      } else if (m && m.TempoInBPM && m.TempoInBPM > 0) {
-        curBpm = m.TempoInBPM;
-      }
-      const dq = Math.max(0, q - prevQ);
-      cumSec += (dq * 60.0) / curBpm;
-      prevQ = q;
-
+      const mNum = m ? m.MeasureNumber : 1;
       const el = osmd.cursor.cursorElement;
       const els = [];
       try {
@@ -260,17 +269,49 @@
         const x = el.offsetLeft + (el.offsetWidth * 0.2);
         const y = el.offsetTop;
         const h = Math.max(el.offsetHeight, 60);
-        steps.push({ s: cumSec, x, y, h, els });
+        raw.push({ rawQ, mNum, x, y, h, els });
       }
       osmd.cursor.next();
       guard++;
     }
     osmd.cursor.hide();
+
+    // Ölçü bazlı taşma koruması: OCR kaynaklı 2x uzun ölçüleri gerçek ölçü süresine kırpar
+    steps = [];
+    let fixedMeasures = 0;
+    let cumQ = 0;
+    let idx = 0;
+    while (idx < raw.length) {
+      const mNum = raw[idx].mNum;
+      let endIdx = idx;
+      while (endIdx < raw.length && raw[endIdx].mNum === mNum) endIdx++;
+
+      const meta = measureMeta[mNum] || { tempo: baseXmlBpm, expectedQ: 4.0 };
+      const startRawQ = raw[idx].rawQ;
+      const nextRawQ = (endIdx < raw.length) ? raw[endIdx].rawQ : (raw[endIdx - 1].rawQ + 0.5);
+      const actualSpan = Math.max(0.01, nextRawQ - startRawQ);
+      const overflow = actualSpan > meta.expectedQ + 0.05;
+      if (overflow) fixedMeasures++;
+
+      const effectiveSpan = overflow ? meta.expectedQ : actualSpan;
+      const tempoRatio = baseXmlBpm / Math.max(1, meta.tempo);
+
+      for (let k = idx; k < endIdx; k++) {
+        const localFrac = (raw[k].rawQ - startRawQ) / actualSpan;
+        const q = cumQ + (localFrac * effectiveSpan * tempoRatio);
+        steps.push({ q, x: raw[k].x, y: raw[k].y, h: raw[k].h, els: raw[k].els });
+      }
+      cumQ += effectiveSpan * tempoRatio;
+      idx = endIdx;
+    }
+
     lastLineY = -1;
     if (steps.length) {
       playhead.style.display = 'block';
       syncPlayheadToTime(audio.currentTime || 0);
-      statusEl.textContent = `Hazır (${xmlTempoCount} XML temposu)`;
+      statusEl.textContent = fixedMeasures > 0
+        ? `Hazır (${fixedMeasures} taşan ölçü düzeltildi)`
+        : `Hazır (${steps.length} adım)`;
     }
   }
 
@@ -297,8 +338,8 @@
 
     if (syncMode) {
       const t = audio.currentTime;
-      syncPoints = syncPoints.filter(p => Math.abs(p.t - t) > 2.0 && Math.abs(p.s - best.s) > 0.5);
-      syncPoints.push({ t, s: best.s });
+      syncPoints = syncPoints.filter(p => Math.abs(p.t - t) > 2.0 && Math.abs(p.q - best.q) > 0.5);
+      syncPoints.push({ t, q: best.q });
       syncPoints.sort((a, b) => a.t - b.t);
       localStorage.setItem('ss_syncpoints', JSON.stringify(syncPoints));
       syncMode = false;
@@ -308,7 +349,7 @@
       return;
     }
 
-    let targetTime = scoreToAudioTime(best.s);
+    let targetTime = qToTime(best.q);
     targetTime = Math.max(0, Math.min(audio.duration || targetTime, targetTime));
     audio.currentTime = targetTime;
     lastLineY = best.y;
@@ -329,7 +370,7 @@
       }
       const url = 'https://appassets.androidplatform.net/user/score.xml?t=' + Date.now();
       const xmlText = await (await fetch(url)).text();
-      parseXmlTempos(xmlText);
+      parseXmlMeta(xmlText);
       await osmd.load(xmlText);
       osmd.zoom = zoom;
       osmd.render();
@@ -362,11 +403,11 @@
 
   function syncPlayheadToTime(t) {
     if (!playhead || !steps.length) return;
-    const targetS = audioToScoreTime(t);
+    const targetQ = timeToQ(t);
 
     let i = 0;
     for (let k = 0; k < steps.length; k++) {
-      if (steps[k].s <= targetS) i = k;
+      if (steps[k].q <= targetQ) i = k;
       else break;
     }
 
@@ -384,8 +425,8 @@
     const y = cur.y;
     const h = cur.h;
 
-    if (next && Math.abs(next.y - cur.y) < 30 && next.s > cur.s) {
-      const frac = Math.max(0, Math.min(1, (targetS - cur.s) / (next.s - cur.s)));
+    if (next && Math.abs(next.y - cur.y) < 30 && next.q > cur.q) {
+      const frac = Math.max(0, Math.min(1, (targetQ - cur.q) / (next.q - cur.q)));
       x = cur.x + (next.x - cur.x) * frac;
     }
 
@@ -441,6 +482,32 @@
     audio.playbackRate = rate;
     audio.preservesPitch = true;
     statusEl.textContent = `Hız: ${rate}x`;
+  }
+
+  function autoBpm() {
+    if (!steps.length || !audio.duration) { statusEl.textContent = 'Önce XML ve Ses yükleyin'; return; }
+    const totalQ = steps[steps.length - 1].q;
+    if (totalQ <= 0) return;
+    bpm = Math.round((totalQ * 60.0) / audio.duration);
+    offsetSec = 0;
+    localStorage.setItem('ss_bpm', bpm);
+    localStorage.setItem('ss_off', offsetSec);
+    updateUiValues();
+    syncPlayheadToTime(audio.currentTime);
+    statusEl.textContent = `Oto BPM: ${bpm}`;
+  }
+
+  function changeBpm(delta) {
+    const t = audio.currentTime || 0;
+    const curQ = timeToQ(t);
+    bpm = Math.max(40, Math.min(240, bpm + delta));
+    if (t > 0.5 && syncPoints.length === 0) {
+      offsetSec = Math.round((t - (curQ * 60.0) / bpm) * 10) / 10;
+    }
+    localStorage.setItem('ss_bpm', bpm);
+    localStorage.setItem('ss_off', offsetSec);
+    updateUiValues();
+    syncPlayheadToTime(t);
   }
 
   function changeOffset(delta) {
