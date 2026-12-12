@@ -35,6 +35,10 @@
     fill: #ff6d00 !important;
     stroke: #ff6d00 !important;
   }
+  .active-lyric, .active-lyric * {
+    fill: #ff6d00 !important;
+    font-weight: 700 !important;
+  }
   #status { font-size: 12px; color: #ffb74d; margin-left: auto; max-width: 260px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   #seek { flex: 1; min-width: 140px; accent-color: #ff6d00; }
   #time-display { font-variant-numeric: tabular-nums; font-size: 12px; min-width: 82px; text-align: center; }
@@ -43,10 +47,11 @@
 <body>
 
 <div class="bar">
-  <button onclick="AndroidBridge.pickXml()">XML Seç</button>
-  <button onclick="AndroidBridge.pickAudio()">Ses Seç</button>
+  <button id="lang-btn" onclick="cycleLang()">TR</button>
+  <button id="btn-xml" onclick="AndroidBridge.pickXml()">XML Seç</button>
+  <button id="btn-audio" onclick="AndroidBridge.pickAudio()">Ses Seç</button>
   <div class="group">
-    <span class="label">Zoom:</span>
+    <span class="label" id="lbl-zoom">Zoom:</span>
     <button onclick="changeZoom(-0.1)">-</button>
     <span id="zoom-val">100%</span>
     <button onclick="changeZoom(0.1)">+</button>
@@ -56,19 +61,19 @@
     <button onclick="changeBpm(-1)">-</button>
     <span id="bpm-val">120</span>
     <button onclick="changeBpm(1)">+</button>
-    <button onclick="autoBpm()">Oto</button>
+    <button id="btn-auto" onclick="autoBpm()">Oto</button>
   </div>
   <div class="group">
-    <span class="label">Kayma:</span>
+    <span class="label" id="lbl-off">Kayma:</span>
     <button onclick="changeOffset(-0.2)">-0.2s</button>
     <span id="off-val">0.0s</span>
     <button onclick="changeOffset(0.2)">+0.2s</button>
   </div>
   <div class="group">
     <button id="sync-btn" onclick="toggleSyncMode()">📍 Eşitle (0)</button>
-    <button onclick="clearSyncPoints()" title="Senkron noktalarını sil">✕</button>
+    <button onclick="clearSyncPoints()">✕</button>
   </div>
-  <span id="status">XML ve Ses seçin</span>
+  <span id="status"></span>
 </div>
 
 <div id="score-wrap">
@@ -81,7 +86,7 @@
   <span id="time-display">0:00 / 0:00</span>
   <input type="range" id="seek" min="0" max="100" value="0" step="0.05" oninput="onSeek(this.value)" />
   <div class="group">
-    <span class="label">Hız:</span>
+    <span class="label" id="lbl-speed">Hız:</span>
     <button onclick="setSpeed(0.75)">0.75x</button>
     <button onclick="setSpeed(0.9)">0.9x</button>
     <button onclick="setSpeed(1.0)">1x</button>
@@ -96,6 +101,53 @@
 <audio id="player" preload="auto"></audio>
 <script src="/assets/osmd.min.js"></script>
 <script>
+  const I18N = {
+    tr: {
+      code: 'TR', xml: 'XML Seç', audio: 'Ses Seç', zoom: 'Zoom:', auto: 'Oto', off: 'Kayma:', speed: 'Hız:',
+      play: '▶ Oynat', pause: '⏸ Duraklat', sync: '📍 Eşitle', syncArmed: '📍 Notaya Dokun!',
+      pickBoth: 'XML ve Ses seçin', pickAudioFirst: 'Önce Ses Seçin', pickBothFirst: 'Önce XML ve Ses yükleyin',
+      tapNote: 'Sesin şu an olduğu notaya dokun', normalMode: 'Normal mod', syncCleared: 'Senkron noktaları temizlendi',
+      locked: 'Kilitlendi', loadingScore: 'Nota yükleniyor...', loadingAudio: 'Ses yükleniyor...',
+      scoreErr: 'Nota hatası: ', audioErr: 'Ses hatası: ', audioReady: 'Ses hazır',
+      readySteps: (n) => `Hazır (${n} adım)`, readyFixed: (n) => `Hazır (${n} taşan ölçü düzeltildi)`,
+      speedSet: (r) => `Hız: ${r}x`, autoBpmSet: (b) => `Oto BPM: ${b}`,
+      loopA: (t) => `Döngü A: ${t}`, loopAB: (a, b) => `Döngü: ${a} - ${b}`, loopCleared: 'Döngü temizlendi'
+    },
+    ru: {
+      code: 'RU', xml: 'Выбрать XML', audio: 'Выбрать аудио', zoom: 'Масштаб:', auto: 'Авто', off: 'Сдвиг:', speed: 'Скор.:',
+      play: '▶ Играть', pause: '⏸ Пауза', sync: '📍 Синхр.', syncArmed: '📍 Нажмите на ноту!',
+      pickBoth: 'Выберите XML и аудио', pickAudioFirst: 'Сначала выберите аудио', pickBothFirst: 'Сначала загрузите XML и аудио',
+      tapNote: 'Нажмите на текущую ноту', normalMode: 'Обычный режим', syncCleared: 'Точки синхр. очищены',
+      locked: 'Закреплено', loadingScore: 'Загрузка нот...', loadingAudio: 'Загрузка аудио...',
+      scoreErr: 'Ошибка нот: ', audioErr: 'Ошибка аудио: ', audioReady: 'Аудио готово',
+      readySteps: (n) => `Готово (${n} шагов)`, readyFixed: (n) => `Готово (испр. тактов: ${n})`,
+      speedSet: (r) => `Скорость: ${r}x`, autoBpmSet: (b) => `Авто BPM: ${b}`,
+      loopA: (t) => `Петля A: ${t}`, loopAB: (a, b) => `Петля: ${a} - ${b}`, loopCleared: 'Петля сброшена'
+    },
+    en: {
+      code: 'EN', xml: 'Pick XML', audio: 'Pick Audio', zoom: 'Zoom:', auto: 'Auto', off: 'Offset:', speed: 'Speed:',
+      play: '▶ Play', pause: '⏸ Pause', sync: '📍 Sync', syncArmed: '📍 Tap Note!',
+      pickBoth: 'Select XML and Audio', pickAudioFirst: 'Select Audio first', pickBothFirst: 'Load XML and Audio first',
+      tapNote: 'Tap the note currently playing', normalMode: 'Normal mode', syncCleared: 'Sync points cleared',
+      locked: 'Locked', loadingScore: 'Loading score...', loadingAudio: 'Loading audio...',
+      scoreErr: 'Score error: ', audioErr: 'Audio error: ', audioReady: 'Audio ready',
+      readySteps: (n) => `Ready (${n} steps)`, readyFixed: (n) => `Ready (${n} overflowed measures fixed)`,
+      speedSet: (r) => `Speed: ${r}x`, autoBpmSet: (b) => `Auto BPM: ${b}`,
+      loopA: (t) => `Loop A: ${t}`, loopAB: (a, b) => `Loop: ${a} - ${b}`, loopCleared: 'Loop cleared'
+    }
+  };
+
+  function detectLang() {
+    const saved = localStorage.getItem('ss_lang');
+    if (saved && I18N[saved]) return saved;
+    const nav = (navigator.language || 'en').toLowerCase();
+    if (nav.startsWith('tr')) return 'tr';
+    if (nav.startsWith('ru')) return 'ru';
+    return 'en';
+  }
+  let lang = detectLang();
+  const T = () => I18N[lang];
+
   const audio = document.getElementById('player');
   const statusEl = document.getElementById('status');
   const seekEl = document.getElementById('seek');
@@ -108,7 +160,7 @@
   let osmd = null;
   let playhead = null;
   let steps = [];
-  let measureMeta = {}; // mNum -> { tempo, expectedQ }
+  let measureMeta = {};
   let baseXmlBpm = 120;
   let activeStepIdx = -1;
   let lastLineY = -1;
@@ -120,14 +172,36 @@
   let loopA = null, loopB = null;
   let rafId = null;
 
+  function applyLang() {
+    const t = T();
+    document.getElementById('lang-btn').textContent = t.code;
+    document.getElementById('btn-xml').textContent = t.xml;
+    document.getElementById('btn-audio').textContent = t.audio;
+    document.getElementById('lbl-zoom').textContent = t.zoom;
+    document.getElementById('btn-auto').textContent = t.auto;
+    document.getElementById('lbl-off').textContent = t.off;
+    document.getElementById('lbl-speed').textContent = t.speed;
+    playBtn.textContent = audio.paused ? t.play : t.pause;
+    updateUiValues();
+  }
+
+  function cycleLang() {
+    const order = ['tr', 'ru', 'en'];
+    lang = order[(order.indexOf(lang) + 1) % order.length];
+    localStorage.setItem('ss_lang', lang);
+    applyLang();
+  }
+
   function updateUiValues() {
+    const t = T();
     document.getElementById('bpm-val').textContent = Math.round(bpm);
     document.getElementById('off-val').textContent = offsetSec.toFixed(1) + 's';
     document.getElementById('zoom-val').textContent = Math.round(zoom * 100) + '%';
-    syncBtn.textContent = syncMode ? '📍 Notaya Dokun!' : `📍 Eşitle (${syncPoints.length})`;
+    syncBtn.textContent = syncMode ? t.syncArmed : `${t.sync} (${syncPoints.length})`;
     syncBtn.classList.toggle('sync-armed', syncMode);
   }
-  updateUiValues();
+  applyLang();
+  statusEl.textContent = T().pickBoth;
 
   function fmt(s) {
     if (!isFinite(s)) return '0:00';
@@ -154,9 +228,7 @@
         if (beatsEl && typeEl) {
           const b = parseFloat(beatsEl.textContent);
           const bt = parseFloat(typeEl.textContent);
-          if (isFinite(b) && isFinite(bt) && bt > 0) {
-            expectedQ = (b * 4.0) / bt;
-          }
+          if (isFinite(b) && isFinite(bt) && bt > 0) expectedQ = (b * 4.0) / bt;
         }
         const soundEl = mEl.querySelector('sound[tempo]');
         if (soundEl) {
@@ -214,7 +286,7 @@
   function toggleSyncMode() {
     syncMode = !syncMode;
     updateUiValues();
-    statusEl.textContent = syncMode ? 'Sesin şu an olduğu notaya dokun' : 'Normal mod';
+    statusEl.textContent = syncMode ? T().tapNote : T().normalMode;
   }
 
   function clearSyncPoints() {
@@ -223,14 +295,39 @@
     localStorage.setItem('ss_syncpoints', '[]');
     updateUiValues();
     syncPlayheadToTime(audio.currentTime || 0);
-    statusEl.textContent = 'Senkron noktaları temizlendi';
+    statusEl.textContent = T().syncCleared;
   }
 
   function clearActiveNotes() {
     if (activeStepIdx >= 0 && steps[activeStepIdx]) {
       steps[activeStepIdx].els.forEach(el => el.classList.remove('active-note'));
+      steps[activeStepIdx].lyricEls.forEach(el => el.classList.remove('active-lyric'));
     }
     activeStepIdx = -1;
+  }
+
+  function attachLyricsToSteps() {
+    if (!steps.length) return;
+    const cRect = scoreContainer.getBoundingClientRect();
+    const texts = scoreContainer.querySelectorAll('svg text');
+    for (const tEl of texts) {
+      const txt = (tEl.textContent || '').trim();
+      if (!txt || /^\d+$/.test(txt)) continue;
+      const r = tEl.getBoundingClientRect();
+      if (r.width === 0 && r.height === 0) continue;
+      const tx = (r.left - cRect.left) + (r.width * 0.35);
+      const ty = (r.top - cRect.top) + (r.height * 0.5);
+
+      let best = null;
+      let bestDx = 34 * zoom;
+      for (const st of steps) {
+        if (ty >= st.y + st.h * 0.45 && ty <= st.y + st.h + 75 * zoom) {
+          const dx = Math.abs(tx - st.x);
+          if (dx < bestDx) { bestDx = dx; best = st; }
+        }
+      }
+      if (best) best.lyricEls.push(tEl);
+    }
   }
 
   function buildTimeline() {
@@ -276,7 +373,6 @@
     }
     osmd.cursor.hide();
 
-    // Ölçü bazlı taşma koruması: OCR kaynaklı 2x uzun ölçüleri gerçek ölçü süresine kırpar
     steps = [];
     let fixedMeasures = 0;
     let cumQ = 0;
@@ -299,19 +395,19 @@
       for (let k = idx; k < endIdx; k++) {
         const localFrac = (raw[k].rawQ - startRawQ) / actualSpan;
         const q = cumQ + (localFrac * effectiveSpan * tempoRatio);
-        steps.push({ q, x: raw[k].x, y: raw[k].y, h: raw[k].h, els: raw[k].els });
+        steps.push({ q, x: raw[k].x, y: raw[k].y, h: raw[k].h, els: raw[k].els, lyricEls: [] });
       }
       cumQ += effectiveSpan * tempoRatio;
       idx = endIdx;
     }
 
+    attachLyricsToSteps();
+
     lastLineY = -1;
     if (steps.length) {
       playhead.style.display = 'block';
       syncPlayheadToTime(audio.currentTime || 0);
-      statusEl.textContent = fixedMeasures > 0
-        ? `Hazır (${fixedMeasures} taşan ölçü düzeltildi)`
-        : `Hazır (${steps.length} adım)`;
+      statusEl.textContent = fixedMeasures > 0 ? T().readyFixed(fixedMeasures) : T().readySteps(steps.length);
     }
   }
 
@@ -329,10 +425,7 @@
       if (dy > st.h * 0.9) continue;
       const dx = Math.abs(cx - st.x);
       const d = dx + dy * 3;
-      if (d < bestDist) {
-        bestDist = d;
-        best = st;
-      }
+      if (d < bestDist) { bestDist = d; best = st; }
     }
     if (!best) return;
 
@@ -345,7 +438,7 @@
       syncMode = false;
       updateUiValues();
       syncPlayheadToTime(t);
-      statusEl.textContent = `Kilitlendi (${fmt(t)})`;
+      statusEl.textContent = `${T().locked} (${fmt(t)})`;
       return;
     }
 
@@ -360,7 +453,7 @@
 
   async function loadScoreFromApp() {
     try {
-      statusEl.textContent = 'Nota yükleniyor...';
+      statusEl.textContent = T().loadingScore;
       if (!osmd) {
         osmd = new opensheetmusicdisplay.OpenSheetMusicDisplay('score-container', {
           autoResize: true,
@@ -376,13 +469,13 @@
       osmd.render();
       buildTimeline();
     } catch (e) {
-      statusEl.textContent = 'Nota hatası: ' + e.message;
+      statusEl.textContent = T().scoreErr + e.message;
     }
   }
 
   async function loadAudioFromApp() {
     try {
-      statusEl.textContent = 'Ses yükleniyor...';
+      statusEl.textContent = T().loadingAudio;
       const res = await fetch('https://appassets.androidplatform.net/user/audio?t=' + Date.now());
       const blob = await res.blob();
       if (audio.src && audio.src.startsWith('blob:')) URL.revokeObjectURL(audio.src);
@@ -391,10 +484,10 @@
       audio.onloadedmetadata = () => {
         seekEl.max = audio.duration || 100;
         timeEl.textContent = `0:00 / ${fmt(audio.duration)}`;
-        statusEl.textContent = 'Ses hazır';
+        statusEl.textContent = T().audioReady;
       };
     } catch (e) {
-      statusEl.textContent = 'Ses hatası: ' + e.message;
+      statusEl.textContent = T().audioErr + e.message;
     }
   }
 
@@ -414,8 +507,10 @@
     if (i !== activeStepIdx) {
       if (activeStepIdx >= 0 && steps[activeStepIdx]) {
         steps[activeStepIdx].els.forEach(el => el.classList.remove('active-note'));
+        steps[activeStepIdx].lyricEls.forEach(el => el.classList.remove('active-lyric'));
       }
       steps[i].els.forEach(el => el.classList.add('active-note'));
+      steps[i].lyricEls.forEach(el => el.classList.add('active-lyric'));
       activeStepIdx = i;
     }
 
@@ -451,14 +546,14 @@
   }
 
   function togglePlay() {
-    if (!audio.src) { statusEl.textContent = 'Önce Ses Seçin'; return; }
+    if (!audio.src) { statusEl.textContent = T().pickAudioFirst; return; }
     if (audio.paused) {
       audio.play();
-      playBtn.textContent = '⏸ Duraklat';
+      playBtn.textContent = T().pause;
       rafId = requestAnimationFrame(tick);
     } else {
       audio.pause();
-      playBtn.textContent = '▶ Oynat';
+      playBtn.textContent = T().play;
       if (rafId) cancelAnimationFrame(rafId);
     }
   }
@@ -481,11 +576,11 @@
   function setSpeed(rate) {
     audio.playbackRate = rate;
     audio.preservesPitch = true;
-    statusEl.textContent = `Hız: ${rate}x`;
+    statusEl.textContent = T().speedSet(rate);
   }
 
   function autoBpm() {
-    if (!steps.length || !audio.duration) { statusEl.textContent = 'Önce XML ve Ses yükleyin'; return; }
+    if (!steps.length || !audio.duration) { statusEl.textContent = T().pickBothFirst; return; }
     const totalQ = steps[steps.length - 1].q;
     if (totalQ <= 0) return;
     bpm = Math.round((totalQ * 60.0) / audio.duration);
@@ -494,7 +589,7 @@
     localStorage.setItem('ss_off', offsetSec);
     updateUiValues();
     syncPlayheadToTime(audio.currentTime);
-    statusEl.textContent = `Oto BPM: ${bpm}`;
+    statusEl.textContent = T().autoBpmSet(bpm);
   }
 
   function changeBpm(delta) {
@@ -527,14 +622,14 @@
   function setLoopA() {
     loopA = audio.currentTime;
     document.getElementById('btn-a').classList.add('active');
-    statusEl.textContent = `Döngü A: ${fmt(loopA)}`;
+    statusEl.textContent = T().loopA(fmt(loopA));
   }
 
   function setLoopB() {
     loopB = audio.currentTime;
     if (loopA !== null && loopB > loopA) {
       document.getElementById('btn-b').classList.add('active');
-      statusEl.textContent = `Döngü: ${fmt(loopA)} - ${fmt(loopB)}`;
+      statusEl.textContent = T().loopAB(fmt(loopA), fmt(loopB));
     }
   }
 
@@ -542,7 +637,7 @@
     loopA = null; loopB = null;
     document.getElementById('btn-a').classList.remove('active');
     document.getElementById('btn-b').classList.remove('active');
-    statusEl.textContent = 'Döngü temizlendi';
+    statusEl.textContent = T().loopCleared;
   }
 
   window.addEventListener('load', () => {
