@@ -118,7 +118,7 @@
       steps = [];
       let guard = 0;
       while (!osmd.cursor.Iterator.EndReached && guard < 25000) {
-        const rv = osmd.cursor.Iterator.CurrentTimestamp ? osmd.cursor.Iterator.CurrentTimestamp.RealValue : 0;
+        const rv = osmd.cursor.Iterator.currentTimeStamp ? osmd.cursor.Iterator.currentTimeStamp.RealValue : 0;
         steps.push(rv * 4.0);
         osmd.cursor.next();
         guard++;
