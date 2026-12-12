@@ -1,0 +1,278 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+<title>ScoreSync</title>
+<style>
+  * { box-sizing: border-box; }
+  body { margin: 0; font-family: system-ui, -apple-system, sans-serif; background: #121212; color: #f0f0f0; display: flex; flex-direction: column; height: 100vh; overflow: hidden; }
+  .bar { background: #1e1e1e; padding: 8px 10px; display: flex; flex-wrap: wrap; align-items: center; gap: 6px; border-bottom: 1px solid #333; z-index: 10; }
+  .bar-bottom { border-top: 1px solid #333; border-bottom: none; }
+  button { background: #2d323e; color: #fff; border: 1px solid #444; border-radius: 6px; padding: 7px 11px; font-size: 13px; cursor: pointer; }
+  button:active { background: #444c5e; }
+  button.primary { background: #ff8a00; color: #111; font-weight: 700; border-color: #ff8a00; }
+  button.active { background: #2e7d32; border-color: #4caf50; }
+  .group { display: flex; align-items: center; gap: 4px; background: #252525; padding: 3px 6px; border-radius: 6px; font-size: 12px; }
+  .label { color: #aaa; font-size: 12px; }
+  #score-wrap { flex: 1; overflow-y: auto; background: #ffffff; color: #000; padding: 12px 10px 80px 10px; position: relative; }
+  #status { font-size: 12px; color: #ffb74d; margin-left: auto; max-width: 240px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  #seek { flex: 1; min-width: 140px; accent-color: #ff8a00; }
+  #time-display { font-variant-numeric: tabular-nums; font-size: 12px; min-width: 82px; text-align: center; }
+</style>
+</head>
+<body>
+
+<div class="bar">
+  <button onclick="AndroidBridge.pickXml()">XML Seç</button>
+  <button onclick="AndroidBridge.pickAudio()">Ses Seç</button>
+  <div class="group">
+    <span class="label">Zoom:</span>
+    <button onclick="changeZoom(-0.1)">-</button>
+    <span id="zoom-val">100%</span>
+    <button onclick="changeZoom(0.1)">+</button>
+  </div>
+  <div class="group">
+    <span class="label">BPM:</span>
+    <button onclick="changeBpm(-1)">-</button>
+    <span id="bpm-val">120</span>
+    <button onclick="changeBpm(1)">+</button>
+  </div>
+  <div class="group">
+    <span class="label">Kayma:</span>
+    <button onclick="changeOffset(-0.2)">-0.2s</button>
+    <span id="off-val">0.0s</span>
+    <button onclick="changeOffset(0.2)">+0.2s</button>
+  </div>
+  <span id="status">XML ve Ses seçin</span>
+</div>
+
+<div id="score-wrap">
+  <div id="score-container"></div>
+</div>
+
+<div class="bar bar-bottom">
+  <button class="primary" id="play-btn" onclick="togglePlay()">▶ Oynat</button>
+  <button onclick="restart()">⏮</button>
+  <span id="time-display">0:00 / 0:00</span>
+  <input type="range" id="seek" min="0" max="100" value="0" step="0.1" oninput="onSeek(this.value)" />
+  <div class="group">
+    <span class="label">Hız:</span>
+    <button onclick="setSpeed(0.75)">0.75x</button>
+    <button onclick="setSpeed(0.9)">0.9x</button>
+    <button onclick="setSpeed(1.0)">1x</button>
+  </div>
+  <div class="group">
+    <button id="btn-a" onclick="setLoopA()">A</button>
+    <button id="btn-b" onclick="setLoopB()">B</button>
+    <button onclick="clearLoop()">✕</button>
+  </div>
+</div>
+
+<audio id="player" preload="auto"></audio>
+<script src="/assets/osmd.min.js"></script>
+<script>
+  const audio = document.getElementById('player');
+  const statusEl = document.getElementById('status');
+  const seekEl = document.getElementById('seek');
+  const timeEl = document.getElementById('time-display');
+  const playBtn = document.getElementById('play-btn');
+
+  let osmd = null;
+  let steps = [];
+  let currentStep = 0;
+  let bpm = Number(localStorage.getItem('ss_bpm') || 120);
+  let offsetSec = Number(localStorage.getItem('ss_off') || 0);
+  let zoom = Number(localStorage.getItem('ss_zoom') || 1.0);
+  let loopA = null, loopB = null;
+  let rafId = null;
+
+  document.getElementById('bpm-val').textContent = bpm;
+  document.getElementById('off-val').textContent = offsetSec.toFixed(1) + 's';
+  document.getElementById('zoom-val').textContent = Math.round(zoom * 100) + '%';
+
+  function fmt(s) {
+    if (!isFinite(s)) return '0:00';
+    const m = Math.floor(s / 60);
+    const sec = Math.floor(s % 60).toString().padStart(2, '0');
+    return `${m}:${sec}`;
+  }
+
+  async function loadScoreFromApp() {
+    try {
+      statusEl.textContent = 'Nota yükleniyor...';
+      if (!osmd) {
+        osmd = new opensheetmusicdisplay.OpenSheetMusicDisplay('score-container', {
+          autoResize: true,
+          drawTitle: true,
+          followCursor: true
+        });
+      }
+      const url = 'https://appassets.androidplatform.net/user/score.xml?t=' + Date.now();
+      await osmd.load(url);
+      osmd.zoom = zoom;
+      osmd.render();
+
+      osmd.cursor.hide();
+      osmd.cursor.reset();
+      steps = [];
+      let guard = 0;
+      while (!osmd.cursor.Iterator.EndReached && guard < 25000) {
+        const rv = osmd.cursor.Iterator.CurrentTimestamp ? osmd.cursor.Iterator.CurrentTimestamp.RealValue : 0;
+        steps.push(rv * 4.0);
+        osmd.cursor.next();
+        guard++;
+      }
+      osmd.cursor.reset();
+      osmd.cursor.show();
+      currentStep = 0;
+      statusEl.textContent = `Nota hazır (${steps.length} adım)`;
+    } catch (e) {
+      statusEl.textContent = 'Nota hatası: ' + e.message;
+    }
+  }
+
+  async function loadAudioFromApp() {
+    try {
+      statusEl.textContent = 'Ses yükleniyor...';
+      const res = await fetch('https://appassets.androidplatform.net/user/audio?t=' + Date.now());
+      const blob = await res.blob();
+      if (audio.src && audio.src.startsWith('blob:')) URL.revokeObjectURL(audio.src);
+      audio.src = URL.createObjectURL(blob);
+      audio.preservesPitch = true;
+      audio.onloadedmetadata = () => {
+        seekEl.max = audio.duration || 100;
+        timeEl.textContent = `0:00 / ${fmt(audio.duration)}`;
+        statusEl.textContent = 'Ses hazır';
+      };
+    } catch (e) {
+      statusEl.textContent = 'Ses hatası: ' + e.message;
+    }
+  }
+
+  window.onScorePicked = (name) => {
+    statusEl.textContent = name;
+    loadScoreFromApp();
+  };
+
+  window.onAudioPicked = (name) => {
+    statusEl.textContent = name;
+    loadAudioFromApp();
+  };
+
+  function syncCursorToTime(t) {
+    if (!osmd || !steps.length) return;
+    const targetQ = ((t - offsetSec) * bpm) / 60.0;
+    let targetIdx = 0;
+    for (let i = 0; i < steps.length; i++) {
+      if (steps[i] <= targetQ) targetIdx = i;
+      else break;
+    }
+    if (targetIdx === currentStep) return;
+
+    if (targetIdx < currentStep) {
+      osmd.cursor.reset();
+      currentStep = 0;
+    }
+    while (currentStep < targetIdx && !osmd.cursor.Iterator.EndReached) {
+      osmd.cursor.next();
+      currentStep++;
+    }
+    if (osmd.cursor.cursorElement) {
+      osmd.cursor.cursorElement.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    }
+  }
+
+  function tick() {
+    if (loopA !== null && loopB !== null && audio.currentTime >= loopB) {
+      audio.currentTime = loopA;
+    }
+    seekEl.value = audio.currentTime;
+    timeEl.textContent = `${fmt(audio.currentTime)} / ${fmt(audio.duration)}`;
+    syncCursorToTime(audio.currentTime);
+    if (!audio.paused) rafId = requestAnimationFrame(tick);
+  }
+
+  function togglePlay() {
+    if (!audio.src) { statusEl.textContent = 'Önce Ses Seçin'; return; }
+    if (audio.paused) {
+      audio.play();
+      playBtn.textContent = '⏸ Duraklat';
+      rafId = requestAnimationFrame(tick);
+    } else {
+      audio.pause();
+      playBtn.textContent = '▶ Oynat';
+      if (rafId) cancelAnimationFrame(rafId);
+    }
+  }
+
+  function restart() {
+    audio.currentTime = loopA !== null ? loopA : 0;
+    syncCursorToTime(audio.currentTime);
+    timeEl.textContent = `${fmt(audio.currentTime)} / ${fmt(audio.duration)}`;
+    seekEl.value = audio.currentTime;
+  }
+
+  function onSeek(val) {
+    audio.currentTime = Number(val);
+    syncCursorToTime(audio.currentTime);
+    timeEl.textContent = `${fmt(audio.currentTime)} / ${fmt(audio.duration)}`;
+  }
+
+  function setSpeed(rate) {
+    audio.playbackRate = rate;
+    audio.preservesPitch = true;
+    statusEl.textContent = `Hız: ${rate}x`;
+  }
+
+  function changeBpm(delta) {
+    bpm = Math.max(40, Math.min(240, bpm + delta));
+    localStorage.setItem('ss_bpm', bpm);
+    document.getElementById('bpm-val').textContent = bpm;
+    syncCursorToTime(audio.currentTime);
+  }
+
+  function changeOffset(delta) {
+    offsetSec = Math.round((offsetSec + delta) * 10) / 10;
+    localStorage.setItem('ss_off', offsetSec);
+    document.getElementById('off-val').textContent = offsetSec.toFixed(1) + 's';
+    syncCursorToTime(audio.currentTime);
+  }
+
+  function changeZoom(delta) {
+    zoom = Math.max(0.5, Math.min(2.0, Math.round((zoom + delta) * 10) / 10));
+    localStorage.setItem('ss_zoom', zoom);
+    document.getElementById('zoom-val').textContent = Math.round(zoom * 100) + '%';
+    if (osmd) { osmd.zoom = zoom; osmd.render(); osmd.cursor.show(); }
+  }
+
+  function setLoopA() {
+    loopA = audio.currentTime;
+    document.getElementById('btn-a').classList.add('active');
+    statusEl.textContent = `Döngü A: ${fmt(loopA)}`;
+  }
+
+  function setLoopB() {
+    loopB = audio.currentTime;
+    if (loopA !== null && loopB > loopA) {
+      document.getElementById('btn-b').classList.add('active');
+      statusEl.textContent = `Döngü: ${fmt(loopA)} - ${fmt(loopB)}`;
+    }
+  }
+
+  function clearLoop() {
+    loopA = null; loopB = null;
+    document.getElementById('btn-a').classList.remove('active');
+    document.getElementById('btn-b').classList.remove('active');
+    statusEl.textContent = 'Döngü temizlendi';
+  }
+
+  window.addEventListener('load', () => {
+    if (window.AndroidBridge) {
+      if (AndroidBridge.hasSavedScore()) loadScoreFromApp();
+      if (AndroidBridge.hasSavedAudio()) loadAudioFromApp();
+    }
+  });
+</script>
+</body>
+</html>
