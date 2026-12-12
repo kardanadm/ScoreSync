@@ -35,7 +35,7 @@
     fill: #ff6d00 !important;
     stroke: #ff6d00 !important;
   }
-  #status { font-size: 12px; color: #ffb74d; margin-left: auto; max-width: 240px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  #status { font-size: 12px; color: #ffb74d; margin-left: auto; max-width: 260px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   #seek { flex: 1; min-width: 140px; accent-color: #ff6d00; }
   #time-display { font-variant-numeric: tabular-nums; font-size: 12px; min-width: 82px; text-align: center; }
 </style>
@@ -101,6 +101,8 @@
   let osmd = null;
   let playhead = null;
   let steps = [];
+  let measureTempos = {};
+  let xmlTempoCount = 0;
   let activeStepIdx = -1;
   let lastLineY = -1;
   let offsetSec = Number(localStorage.getItem('ss_off') || 0);
@@ -125,7 +127,29 @@
     return `${m}:${sec}`;
   }
 
-  // Ses zamanını (t) XML'in kendi tempo haritası zamanına (s) çevirir
+  function parseXmlTempos(xmlText) {
+    measureTempos = {};
+    xmlTempoCount = 0;
+    try {
+      const doc = new DOMParser().parseFromString(xmlText, 'text/xml');
+      const part = doc.querySelector('part') || doc;
+      const measures = part.querySelectorAll('measure');
+      let lastTempo = 120;
+      measures.forEach((mEl, idx) => {
+        const mNum = Number(mEl.getAttribute('number')) || (idx + 1);
+        const soundEl = mEl.querySelector('sound[tempo]');
+        if (soundEl) {
+          const val = parseFloat(soundEl.getAttribute('tempo'));
+          if (isFinite(val) && val > 0) {
+            if (val !== lastTempo || xmlTempoCount === 0) xmlTempoCount++;
+            lastTempo = val;
+          }
+        }
+        measureTempos[mNum] = lastTempo;
+      });
+    } catch (_) {}
+  }
+
   function audioToScoreTime(t) {
     if (syncPoints.length === 0) return t - offsetSec;
     if (syncPoints.length === 1) return syncPoints[0].s + (t - syncPoints[0].t);
@@ -201,21 +225,18 @@
     osmd.cursor.show();
     steps = [];
     let guard = 0;
-    let curBpm = (osmd.Sheet && osmd.Sheet.DefaultStartTempoInBpm) ? osmd.Sheet.DefaultStartTempoInBpm : 120;
+    let curBpm = measureTempos[1] || 120;
     let prevQ = 0;
     let cumSec = 0;
-    let tempoChanges = 0;
-    let lastSeenBpm = curBpm;
 
     while (!osmd.cursor.Iterator.EndReached && guard < 25000) {
       const ts = osmd.cursor.Iterator.currentTimeStamp;
       const q = ts ? ts.RealValue * 4.0 : 0;
       const m = osmd.cursor.Iterator.CurrentMeasure;
-      if (m && m.TempoInBPM && m.TempoInBPM > 0) {
-        if (m.TempoInBPM !== lastSeenBpm) {
-          tempoChanges++;
-          lastSeenBpm = m.TempoInBPM;
-        }
+      const mNum = m ? m.MeasureNumber : null;
+      if (mNum && measureTempos[mNum]) {
+        curBpm = measureTempos[mNum];
+      } else if (m && m.TempoInBPM && m.TempoInBPM > 0) {
         curBpm = m.TempoInBPM;
       }
       const dq = Math.max(0, q - prevQ);
@@ -249,7 +270,7 @@
     if (steps.length) {
       playhead.style.display = 'block';
       syncPlayheadToTime(audio.currentTime || 0);
-      statusEl.textContent = `Hazır (${steps.length} adım, ${tempoChanges} tempo değişimi)`;
+      statusEl.textContent = `Hazır (${xmlTempoCount} XML temposu)`;
     }
   }
 
@@ -307,7 +328,9 @@
         });
       }
       const url = 'https://appassets.androidplatform.net/user/score.xml?t=' + Date.now();
-      await osmd.load(url);
+      const xmlText = await (await fetch(url)).text();
+      parseXmlTempos(xmlText);
+      await osmd.load(xmlText);
       osmd.zoom = zoom;
       osmd.render();
       buildTimeline();
