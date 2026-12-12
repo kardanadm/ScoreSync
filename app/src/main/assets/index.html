@@ -187,58 +187,63 @@
   function playSynthNote(midi, durSec, partCfg, when) {
     if (!audioCtx || !partCfg || partCfg.muted || partCfg.volume <= 0) return;
     const freq = midiToFreq(midi);
-    const vol = Math.min(0.4, partCfg.volume * 0.25);
-    const d = Math.max(0.06, Math.min(durSec, 6.0));
+    const vol = Math.min(0.35, partCfg.volume * 0.22);
+    const d = Math.max(0.07, Math.min(durSec, 6.0));
     const gain = audioCtx.createGain();
     gain.connect(audioCtx.destination);
 
     if (partCfg.inst === 'choir') {
+      // Yumuşak koro ("ooo" tınısı, cızırtısız)
       const o1 = audioCtx.createOscillator(), o2 = audioCtx.createOscillator();
       const flt = audioCtx.createBiquadFilter();
-      o1.type = 'sawtooth'; o2.type = 'triangle';
+      o1.type = 'triangle'; o2.type = 'sine';
       o1.frequency.setValueAtTime(freq, when);
-      o2.frequency.setValueAtTime(freq * 1.003, when);
-      flt.type = 'lowpass'; flt.frequency.setValueAtTime(850, when); flt.Q.value = 1.5;
+      o2.frequency.setValueAtTime(freq * 1.002, when);
+      flt.type = 'lowpass'; flt.frequency.setValueAtTime(Math.min(1200, freq * 3.2), when); flt.Q.value = 0.7;
       o1.connect(flt); o2.connect(flt); flt.connect(gain);
-      gain.gain.setValueAtTime(0.001, when);
-      gain.gain.linearRampToValueAtTime(vol, when + Math.min(0.08, d * 0.3));
-      gain.gain.setValueAtTime(vol * 0.85, when + Math.max(0.05, d - 0.08));
-      gain.gain.exponentialRampToValueAtTime(0.001, when + d + 0.08);
-      o1.start(when); o2.start(when); o1.stop(when + d + 0.1); o2.stop(when + d + 0.1);
+      const atk = Math.min(0.035, d * 0.25);
+      const rel = Math.min(0.09, d * 0.35);
+      gain.gain.setValueAtTime(0.0001, when);
+      gain.gain.linearRampToValueAtTime(vol, when + atk);
+      gain.gain.linearRampToValueAtTime(vol * 0.85, when + d);
+      gain.gain.exponentialRampToValueAtTime(0.0001, when + d + rel);
+      o1.start(when); o2.start(when);
+      o1.stop(when + d + rel + 0.02); o2.stop(when + d + rel + 0.02);
     } else if (partCfg.inst === 'organ') {
       const o1 = audioCtx.createOscillator(), o2 = audioCtx.createOscillator();
       o1.type = 'sine'; o2.type = 'triangle';
       o1.frequency.setValueAtTime(freq, when);
       o2.frequency.setValueAtTime(freq * 2, when);
-      const g2 = audioCtx.createGain(); g2.gain.value = 0.25;
+      const g2 = audioCtx.createGain(); g2.gain.value = 0.18;
       o1.connect(gain); o2.connect(g2); g2.connect(gain);
-      gain.gain.setValueAtTime(0.001, when);
+      gain.gain.setValueAtTime(0.0001, when);
       gain.gain.linearRampToValueAtTime(vol, when + 0.015);
-      gain.gain.setValueAtTime(vol, when + Math.max(0.03, d - 0.03));
-      gain.gain.exponentialRampToValueAtTime(0.001, when + d + 0.04);
-      o1.start(when); o2.start(when); o1.stop(when + d + 0.05); o2.stop(when + d + 0.05);
+      gain.gain.linearRampToValueAtTime(vol * 0.9, when + d);
+      gain.gain.exponentialRampToValueAtTime(0.0001, when + d + 0.05);
+      o1.start(when); o2.start(when); o1.stop(when + d + 0.07); o2.stop(when + d + 0.07);
     } else if (partCfg.inst === 'soft') {
       const o = audioCtx.createOscillator();
       o.type = 'sine'; o.frequency.setValueAtTime(freq, when);
       o.connect(gain);
-      gain.gain.setValueAtTime(0.001, when);
-      gain.gain.linearRampToValueAtTime(vol, when + 0.02);
-      gain.gain.exponentialRampToValueAtTime(0.001, when + d + 0.05);
-      o.start(when); o.stop(when + d + 0.06);
+      gain.gain.setValueAtTime(0.0001, when);
+      gain.gain.linearRampToValueAtTime(vol, when + 0.015);
+      gain.gain.exponentialRampToValueAtTime(0.0001, when + d + 0.06);
+      o.start(when); o.stop(when + d + 0.08);
     } else {
+      // Temiz elektrik piyano (sıcak ve akıcı)
       const o1 = audioCtx.createOscillator(), o2 = audioCtx.createOscillator();
       const flt = audioCtx.createBiquadFilter();
-      o1.type = 'triangle'; o2.type = 'sine';
+      o1.type = 'sine'; o2.type = 'triangle';
       o1.frequency.setValueAtTime(freq, when);
       o2.frequency.setValueAtTime(freq * 2, when);
-      flt.type = 'lowpass'; flt.frequency.setValueAtTime(2200, when);
-      const g2 = audioCtx.createGain(); g2.gain.value = 0.2;
+      flt.type = 'lowpass'; flt.frequency.setValueAtTime(Math.min(2400, freq * 5), when);
+      const g2 = audioCtx.createGain(); g2.gain.value = 0.14;
       o1.connect(flt); o2.connect(g2); g2.connect(flt); flt.connect(gain);
-      gain.gain.setValueAtTime(0.001, when);
-      gain.gain.linearRampToValueAtTime(vol * 1.15, when + 0.01);
-      gain.gain.exponentialRampToValueAtTime(vol * 0.35, when + Math.min(0.35, d));
-      gain.gain.exponentialRampToValueAtTime(0.001, when + d + 0.08);
-      o1.start(when); o2.start(when); o1.stop(when + d + 0.1); o2.stop(when + d + 0.1);
+      gain.gain.setValueAtTime(0.0001, when);
+      gain.gain.linearRampToValueAtTime(vol * 1.1, when + 0.008);
+      gain.gain.exponentialRampToValueAtTime(Math.max(0.001, vol * 0.45), when + Math.min(0.4, d));
+      gain.gain.exponentialRampToValueAtTime(0.0001, when + d + 0.1);
+      o1.start(when); o2.start(when); o1.stop(when + d + 0.12); o2.stop(when + d + 0.12);
     }
   }
 
@@ -391,7 +396,7 @@
       return;
     }
 
-    const lookaheadQ = 0.12 * qPerSec;
+    const lookaheadQ = 0.25 * qPerSec;
     const ctxNow = audioCtx ? audioCtx.currentTime : 0;
     while (synthNextIdx < synthNotes.length && synthNotes[synthNextIdx].q <= synthCurQ + lookaheadQ) {
       const n = synthNotes[synthNextIdx++];
@@ -412,7 +417,7 @@
     synthLastTs = performance.now();
     setSynthQ(synthCurQ);
     if (synthTimer) clearInterval(synthTimer);
-    synthTimer = setInterval(synthTick, 35);
+    synthTimer = setInterval(synthTick, 25);
     playBtn.textContent = T().pause;
   }
 
