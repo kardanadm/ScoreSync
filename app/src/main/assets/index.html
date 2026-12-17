@@ -20,6 +20,8 @@
   button:active { background: #444c5e; }
   button.primary { background: #ff6d00; color: #fff; font-weight: 700; border-color: #ff6d00; }
   button.active { background: #2e7d32; border-color: #4caf50; }
+  button.silent-mode { background: #455a64; border-color: #78909c; }
+  button.mp3-mode { background: #1565c0; border-color: #42a5f5; }
   button.sync-armed { background: #d32f2f; border-color: #ff5252; font-weight: 700; }
   .group { display: flex; align-items: center; gap: 4px; background: #252525; padding: 3px 6px; border-radius: 6px; font-size: 12px; }
   .label { color: #aaa; font-size: 12px; }
@@ -42,7 +44,7 @@
   <button id="lang-btn" onclick="cycleLang()">TR</button>
   <button id="btn-xml" onclick="AndroidBridge.pickXml()">XML Seç</button>
   <button id="btn-audio" onclick="AndroidBridge.pickAudio()">Ses Seç</button>
-  <button id="mode-btn" class="active" onclick="toggleAudioMode()">🎹 Dahili</button>
+  <button id="mode-btn" class="active" onclick="cycleAudioMode()">🎹 Dahili</button>
   <button id="mixer-btn" onclick="toggleMixer()">🎛️ Mikser</button>
   <div class="group">
     <span class="label" id="lbl-zoom">Zoom:</span>
@@ -52,9 +54,9 @@
   </div>
   <div class="group">
     <span class="label">BPM:</span>
-    <button onclick="changeBpm(-1)">-</button>
+    <button onclick="changeBpm(-2)">-</button>
     <span id="bpm-val">120</span>
-    <button onclick="changeBpm(1)">+</button>
+    <button onclick="changeBpm(2)">+</button>
     <button id="btn-auto" onclick="autoBpm()">Oto</button>
   </div>
   <div class="group" id="mp3-offset-grp">
@@ -83,9 +85,9 @@
   <input type="range" id="seek" min="0" max="100" value="0" step="0.05" oninput="onSeek(this.value)" />
   <div class="group">
     <span class="label" id="lbl-speed">Hız:</span>
-    <button onclick="setSpeed(0.75)">0.75x</button>
-    <button onclick="setSpeed(0.9)">0.9x</button>
-    <button onclick="setSpeed(1.0)">1x</button>
+    <button id="spd-075" onclick="setSpeed(0.75)">0.75x</button>
+    <button id="spd-09" onclick="setSpeed(0.9)">0.9x</button>
+    <button id="spd-1" class="active" onclick="setSpeed(1.0)">1x</button>
   </div>
   <div class="group">
     <button id="btn-a" onclick="setLoopA()">A</button>
@@ -100,42 +102,45 @@
   const I18N = {
     tr: {
       code: 'TR', xml: 'XML Seç', audio: 'Ses Seç', zoom: 'Zoom:', auto: 'Oto', off: 'Kayma:', speed: 'Hız:',
-      modeSynth: '🎹 Dahili', modeMp3: '🎵 MP3', mixer: '🎛️ Mikser',
+      modeSynth: '🎹 Dahili', modeSilent: '🔇 Sessiz', modeMp3: '🎵 MP3', mixer: '🎛️ Mikser',
       instPiano: 'Piyano', instChoir: 'Koro', instOrgan: 'Org', instSoft: 'Yumuşak',
       play: '▶ Oynat', pause: '⏸ Duraklat', sync: '📍 Eşitle', syncArmed: '📍 Notaya Dokun!',
       pickXmlFirst: 'Önce XML seçin', pickAudioFirst: 'MP3 modu için Ses seçin',
       tapNote: 'Sesin şu an olduğu notaya dokun', normalMode: 'Normal mod', syncCleared: 'Senkron temizlendi',
       locked: 'Kilitlendi', loadingScore: 'Nota yükleniyor...', loadingAudio: 'Ses yükleniyor...',
       scoreErr: 'Nota hatası: ', audioErr: 'Ses hatası: ', audioReady: 'MP3 hazır',
-      readySteps: (n) => `Hazır (${n} adım)`, readyFixed: (n) => `Hazır (${n} ölçü düzeltildi)`,
+      ready: (m, s) => `Hazır (${m} ölçü, ${s} nota)`,
       speedSet: (r) => `Hız: ${r}x`, autoBpmSet: (b) => `Oto BPM: ${b}`,
-      loopA: (t) => `Döngü A: ${t}`, loopAB: (a, b) => `Döngü: ${a} - ${b}`, loopCleared: 'Döngü temizlendi'
+      loopA: (t) => `Döngü A: ${t}`, loopAB: (a, b) => `Döngü: ${a} - ${b}`, loopCleared: 'Döngü temizlendi',
+      modeSilentMsg: 'Sessiz mod (sadece nota akışı)', modeSynthMsg: 'Dahili ses modu', modeMp3Msg: 'Harici MP3 modu'
     },
     ru: {
       code: 'RU', xml: 'Выбрать XML', audio: 'Выбрать аудио', zoom: 'Масштаб:', auto: 'Авто', off: 'Сдвиг:', speed: 'Скор.:',
-      modeSynth: '🎹 Синт.', modeMp3: '🎵 MP3', mixer: '🎛️ Микшер',
+      modeSynth: '🎹 Синт.', modeSilent: '🔇 Без звука', modeMp3: '🎵 MP3', mixer: '🎛️ Микшер',
       instPiano: 'Пиано', instChoir: 'Хор', instOrgan: 'Орган', instSoft: 'Мягкий',
       play: '▶ Играть', pause: '⏸ Пауза', sync: '📍 Синхр.', syncArmed: '📍 Нажмите ноту!',
       pickXmlFirst: 'Сначала выберите XML', pickAudioFirst: 'Выберите аудио для MP3',
       tapNote: 'Нажмите на текущую ноту', normalMode: 'Обычный режим', syncCleared: 'Синхр. очищена',
       locked: 'Закреплено', loadingScore: 'Загрузка нот...', loadingAudio: 'Загрузка аудио...',
       scoreErr: 'Ошибка нот: ', audioErr: 'Ошибка аудио: ', audioReady: 'MP3 готово',
-      readySteps: (n) => `Готово (${n} шагов)`, readyFixed: (n) => `Готово (испр.: ${n})`,
+      ready: (m, s) => `Готово (${m} тактов, ${s} шагов)`,
       speedSet: (r) => `Скорость: ${r}x`, autoBpmSet: (b) => `Авто BPM: ${b}`,
-      loopA: (t) => `Петля A: ${t}`, loopAB: (a, b) => `Петля: ${a} - ${b}`, loopCleared: 'Петля сброшена'
+      loopA: (t) => `Петля A: ${t}`, loopAB: (a, b) => `Петля: ${a} - ${b}`, loopCleared: 'Петля сброшена',
+      modeSilentMsg: 'Без звука (только прокрутка нот)', modeSynthMsg: 'Режим синтезатора', modeMp3Msg: 'Режим MP3'
     },
     en: {
       code: 'EN', xml: 'Pick XML', audio: 'Pick Audio', zoom: 'Zoom:', auto: 'Auto', off: 'Offset:', speed: 'Speed:',
-      modeSynth: '🎹 Synth', modeMp3: '🎵 MP3', mixer: '🎛️ Mixer',
+      modeSynth: '🎹 Synth', modeSilent: '🔇 Silent', modeMp3: '🎵 MP3', mixer: '🎛️ Mixer',
       instPiano: 'Piano', instChoir: 'Choir', instOrgan: 'Organ', instSoft: 'Soft',
       play: '▶ Play', pause: '⏸ Pause', sync: '📍 Sync', syncArmed: '📍 Tap Note!',
       pickXmlFirst: 'Pick XML first', pickAudioFirst: 'Pick Audio for MP3 mode',
       tapNote: 'Tap the note currently playing', normalMode: 'Normal mode', syncCleared: 'Sync cleared',
       locked: 'Locked', loadingScore: 'Loading score...', loadingAudio: 'Loading audio...',
       scoreErr: 'Score error: ', audioErr: 'Audio error: ', audioReady: 'MP3 ready',
-      readySteps: (n) => `Ready (${n} steps)`, readyFixed: (n) => `Ready (${n} measures fixed)`,
+      ready: (m, s) => `Ready (${m} bars, ${s} steps)`,
       speedSet: (r) => `Speed: ${r}x`, autoBpmSet: (b) => `Auto BPM: ${b}`,
-      loopA: (t) => `Loop A: ${t}`, loopAB: (a, b) => `Loop: ${a} - ${b}`, loopCleared: 'Loop cleared'
+      loopA: (t) => `Loop A: ${t}`, loopAB: (a, b) => `Loop: ${a} - ${b}`, loopCleared: 'Loop cleared',
+      modeSilentMsg: 'Silent mode (visual scroll only)', modeSynthMsg: 'Internal synth mode', modeMp3Msg: 'External MP3 mode'
     }
   };
 
@@ -150,100 +155,170 @@
   const playBtn = document.getElementById('play-btn');
   const syncBtn = document.getElementById('sync-btn');
   const modeBtn = document.getElementById('mode-btn');
+  const mixerBtn = document.getElementById('mixer-btn');
   const mixerBar = document.getElementById('mixer-bar');
   const scoreWrap = document.getElementById('score-wrap');
   const scoreContainer = document.getElementById('score-container');
 
-  let osmd = null, playhead = null;
-  let steps = [], measureMeta = {}, baseXmlBpm = 120;
-  let activeStepIdx = -1, lastLineY = -1;
+  let osmd = null;
+  let playhead = null;
+
+  // Unified timeline state (single source of truth for synth, silent, and MP3)
+  let measureTimeline = []; // index = 0-based measure index -> { startQ, durQ, tempo, mNum }
+  let steps = [];           // strictly sorted by q -> { q, endQ, mIdx, x, nextX, y, h, els, lyricEls }
+  let totalScoreQ = 0;
+  let baseXmlBpm = 120;
+  let scoreFingerprint = 'default';
+
+  // Playback state
+  let audioMode = 'synth'; // 'synth' | 'silent' | 'mp3'
   let bpm = Number(localStorage.getItem('ss_bpm') || 120);
-  let offsetSec = Number(localStorage.getItem('ss_off') || 0);
   let zoom = Number(localStorage.getItem('ss_zoom') || 1.0);
+  let offsetSec = 0;
   let playbackRate = 1.0;
-  let syncPoints = JSON.parse(localStorage.getItem('ss_syncpoints') || '[]');
+  let syncPoints = [];
   let syncMode = false;
   let loopA = null, loopB = null;
+
+  // Cursor / Visual tracking
+  let activeStepIdx = -1;
+  let lastScanIdx = 0;
+  let lastLineY = -1;
+  let lastRenderWidth = 0;
+  let resizeTimer = null;
+
+  // Internal clock (shared by 'synth' and 'silent')
+  let isInternalPlaying = false;
+  let curQ = 0;
+  let lastFrameTs = 0;
   let rafId = null;
 
-  let audioMode = 'synth';
+  // Web Audio Synth
   let audioCtx = null;
   let synthParts = [];
   let synthNotes = [];
-  let totalScoreQ = 0;
-  let synthPlaying = false;
-  let synthCurQ = 0;
-  let synthLastTs = 0;
   let synthNextIdx = 0;
-  let synthTimer = null;
+  let synthAudioTimer = null;
+  const activeNodes = new Set();
+
+  function hashString(str) {
+    let h = 2166136261;
+    const step = Math.max(1, Math.floor(str.length / 500));
+    for (let i = 0; i < str.length; i += step) {
+      h ^= str.charCodeAt(i);
+      h = Math.imul(h, 16777619);
+    }
+    return 'ss_sp_' + (h >>> 0).toString(16);
+  }
+
+  function loadSyncPointsForScore() {
+    try {
+      syncPoints = JSON.parse(localStorage.getItem(scoreFingerprint) || '[]');
+      if (!Array.isArray(syncPoints)) syncPoints = [];
+    } catch (_) {
+      syncPoints = [];
+    }
+  }
+
+  function saveSyncPointsForScore() {
+    try {
+      localStorage.setItem(scoreFingerprint, JSON.stringify(syncPoints));
+    } catch (_) {}
+  }
 
   function ensureAudioCtx() {
     if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
     if (audioCtx.state === 'suspended') audioCtx.resume();
   }
 
+  function stopAllActiveAudio() {
+    activeNodes.forEach(node => {
+      try { node.stop(0); } catch (_) {}
+      try { node.disconnect(); } catch (_) {}
+    });
+    activeNodes.clear();
+  }
+
   function midiToFreq(m) { return 440 * Math.pow(2, (m - 69) / 12); }
 
   function playSynthNote(midi, durSec, partCfg, when) {
     if (!audioCtx || !partCfg || partCfg.muted || partCfg.volume <= 0) return;
+    if (!isFinite(midi) || !isFinite(durSec) || !isFinite(when)) return;
+
+    const now = audioCtx.currentTime;
+    const startT = Math.max(now + 0.002, when);
     const freq = midiToFreq(midi);
-    const vol = Math.min(0.35, partCfg.volume * 0.22);
-    const d = Math.max(0.07, Math.min(durSec, 6.0));
+    const vol = Math.min(0.32, partCfg.volume * 0.22);
+    const d = Math.max(0.06, Math.min(durSec, 6.0));
     const gain = audioCtx.createGain();
     gain.connect(audioCtx.destination);
 
+    const trackOsc = (osc, stopAt) => {
+      activeNodes.add(osc);
+      osc.onended = () => {
+        activeNodes.delete(osc);
+        try { osc.disconnect(); } catch (_) {}
+      };
+      osc.start(startT);
+      osc.stop(stopAt);
+    };
+
     if (partCfg.inst === 'choir') {
-      // Yumuşak koro ("ooo" tınısı, cızırtısız)
       const o1 = audioCtx.createOscillator(), o2 = audioCtx.createOscillator();
       const flt = audioCtx.createBiquadFilter();
       o1.type = 'triangle'; o2.type = 'sine';
-      o1.frequency.setValueAtTime(freq, when);
-      o2.frequency.setValueAtTime(freq * 1.002, when);
-      flt.type = 'lowpass'; flt.frequency.setValueAtTime(Math.min(1200, freq * 3.2), when); flt.Q.value = 0.7;
+      o1.frequency.setValueAtTime(freq, startT);
+      o2.frequency.setValueAtTime(freq * 1.002, startT);
+      flt.type = 'lowpass';
+      flt.frequency.setValueAtTime(Math.min(1200, freq * 3.2), startT);
+      flt.Q.value = 0.7;
       o1.connect(flt); o2.connect(flt); flt.connect(gain);
       const atk = Math.min(0.035, d * 0.25);
       const rel = Math.min(0.09, d * 0.35);
-      gain.gain.setValueAtTime(0.0001, when);
-      gain.gain.linearRampToValueAtTime(vol, when + atk);
-      gain.gain.linearRampToValueAtTime(vol * 0.85, when + d);
-      gain.gain.exponentialRampToValueAtTime(0.0001, when + d + rel);
-      o1.start(when); o2.start(when);
-      o1.stop(when + d + rel + 0.02); o2.stop(when + d + rel + 0.02);
+      gain.gain.setValueAtTime(0.0001, startT);
+      gain.gain.linearRampToValueAtTime(vol, startT + atk);
+      gain.gain.linearRampToValueAtTime(vol * 0.85, startT + d);
+      gain.gain.exponentialRampToValueAtTime(0.0001, startT + d + rel);
+      trackOsc(o1, startT + d + rel + 0.02);
+      trackOsc(o2, startT + d + rel + 0.02);
     } else if (partCfg.inst === 'organ') {
       const o1 = audioCtx.createOscillator(), o2 = audioCtx.createOscillator();
       o1.type = 'sine'; o2.type = 'triangle';
-      o1.frequency.setValueAtTime(freq, when);
-      o2.frequency.setValueAtTime(freq * 2, when);
-      const g2 = audioCtx.createGain(); g2.gain.value = 0.18;
+      o1.frequency.setValueAtTime(freq, startT);
+      o2.frequency.setValueAtTime(freq * 2, startT);
+      const g2 = audioCtx.createGain(); g2.gain.value = 0.16;
       o1.connect(gain); o2.connect(g2); g2.connect(gain);
-      gain.gain.setValueAtTime(0.0001, when);
-      gain.gain.linearRampToValueAtTime(vol, when + 0.015);
-      gain.gain.linearRampToValueAtTime(vol * 0.9, when + d);
-      gain.gain.exponentialRampToValueAtTime(0.0001, when + d + 0.05);
-      o1.start(when); o2.start(when); o1.stop(when + d + 0.07); o2.stop(when + d + 0.07);
+      gain.gain.setValueAtTime(0.0001, startT);
+      gain.gain.linearRampToValueAtTime(vol, startT + 0.015);
+      gain.gain.linearRampToValueAtTime(vol * 0.9, startT + d);
+      gain.gain.exponentialRampToValueAtTime(0.0001, startT + d + 0.05);
+      trackOsc(o1, startT + d + 0.07);
+      trackOsc(o2, startT + d + 0.07);
     } else if (partCfg.inst === 'soft') {
       const o = audioCtx.createOscillator();
-      o.type = 'sine'; o.frequency.setValueAtTime(freq, when);
+      o.type = 'sine'; o.frequency.setValueAtTime(freq, startT);
       o.connect(gain);
-      gain.gain.setValueAtTime(0.0001, when);
-      gain.gain.linearRampToValueAtTime(vol, when + 0.015);
-      gain.gain.exponentialRampToValueAtTime(0.0001, when + d + 0.06);
-      o.start(when); o.stop(when + d + 0.08);
+      gain.gain.setValueAtTime(0.0001, startT);
+      gain.gain.linearRampToValueAtTime(vol, startT + 0.015);
+      gain.gain.exponentialRampToValueAtTime(0.0001, startT + d + 0.06);
+      trackOsc(o, startT + d + 0.08);
     } else {
-      // Temiz elektrik piyano (sıcak ve akıcı)
       const o1 = audioCtx.createOscillator(), o2 = audioCtx.createOscillator();
       const flt = audioCtx.createBiquadFilter();
       o1.type = 'sine'; o2.type = 'triangle';
-      o1.frequency.setValueAtTime(freq, when);
-      o2.frequency.setValueAtTime(freq * 2, when);
-      flt.type = 'lowpass'; flt.frequency.setValueAtTime(Math.min(2400, freq * 5), when);
+      o1.frequency.setValueAtTime(freq, startT);
+      o2.frequency.setValueAtTime(freq * 2, startT);
+      flt.type = 'lowpass';
+      flt.frequency.setValueAtTime(Math.min(2400, freq * 5), startT);
       const g2 = audioCtx.createGain(); g2.gain.value = 0.14;
       o1.connect(flt); o2.connect(g2); g2.connect(flt); flt.connect(gain);
-      gain.gain.setValueAtTime(0.0001, when);
-      gain.gain.linearRampToValueAtTime(vol * 1.1, when + 0.008);
-      gain.gain.exponentialRampToValueAtTime(Math.max(0.001, vol * 0.45), when + Math.min(0.4, d));
-      gain.gain.exponentialRampToValueAtTime(0.0001, when + d + 0.1);
-      o1.start(when); o2.start(when); o1.stop(when + d + 0.12); o2.stop(when + d + 0.12);
+      gain.gain.setValueAtTime(0.0001, startT);
+      gain.gain.linearRampToValueAtTime(vol * 1.1, startT + 0.008);
+      const decayT = startT + Math.max(0.02, Math.min(0.4, d));
+      gain.gain.exponentialRampToValueAtTime(Math.max(0.001, vol * 0.45), decayT);
+      gain.gain.exponentialRampToValueAtTime(0.0001, startT + d + 0.1);
+      trackOsc(o1, startT + d + 0.12);
+      trackOsc(o2, startT + d + 0.12);
     }
   }
 
@@ -252,10 +327,14 @@
     return (octave + 1) * 12 + (map[step] || 0) + (alter || 0);
   }
 
-  function parseXmlNotes(xmlText) {
+  // Single unified XML parser: builds measureTimeline[] AND synthNotes[] on the EXACT same Q grid
+  function parseXmlUnified(xmlText) {
+    measureTimeline = [];
     synthParts = [];
     synthNotes = [];
     totalScoreQ = 0;
+    baseXmlBpm = 120;
+
     try {
       const doc = new DOMParser().parseFromString(xmlText, 'text/xml');
       const nameMap = {};
@@ -265,39 +344,121 @@
         nameMap[id] = nm;
       });
 
-      doc.querySelectorAll('score-partwise > part').forEach((partEl, pIdx) => {
-        const pid = partEl.getAttribute('id') || ('P' + (pIdx + 1));
-        synthParts.push({ id: pid, name: nameMap[pid] || pid, muted: false, volume: 0.85, inst: 'piano' });
+      const partEls = Array.from(doc.querySelectorAll('score-partwise > part'));
+      if (!partEls.length) return;
 
+      // Pass 1: Determine exact duration (in quarter notes) and tempo of every measure index across all parts
+      const maxMeasures = Math.max(...partEls.map(p => p.querySelectorAll('measure').length));
+      const perMeasureDur = new Array(maxMeasures).fill(0);
+      const perMeasureExpected = new Array(maxMeasures).fill(4.0);
+      const perMeasureTempo = new Array(maxMeasures).fill(0);
+      const perMeasureNum = new Array(maxMeasures).fill(1);
+      let foundFirstTempo = false;
+
+      partEls.forEach(partEl => {
         let divisions = 1;
-        let curQ = 0;
-        let lastNoteQ = 0;
-        const activeTies = {};
+        let expectedQ = 4.0;
+        const mEls = partEl.querySelectorAll('measure');
+        mEls.forEach((mEl, mIdx) => {
+          const mNum = Number(mEl.getAttribute('number')) || (mIdx + 1);
+          perMeasureNum[mIdx] = mNum;
 
-        partEl.querySelectorAll('measure').forEach(mEl => {
           const divEl = mEl.querySelector('attributes > divisions');
           if (divEl) {
             const d = parseFloat(divEl.textContent);
             if (isFinite(d) && d > 0) divisions = d;
           }
-          const mStartQ = curQ;
-          let maxQInMeasure = curQ;
+          const beatsEl = mEl.querySelector('time > beats');
+          const typeEl = mEl.querySelector('time > beat-type');
+          if (beatsEl && typeEl) {
+            const b = parseFloat(beatsEl.textContent), bt = parseFloat(typeEl.textContent);
+            if (isFinite(b) && isFinite(bt) && bt > 0) expectedQ = (b * 4.0) / bt;
+          }
+          perMeasureExpected[mIdx] = expectedQ;
+
+          const soundEl = mEl.querySelector('sound[tempo]');
+          if (soundEl) {
+            const val = parseFloat(soundEl.getAttribute('tempo'));
+            if (isFinite(val) && val > 0) {
+              if (!foundFirstTempo) { baseXmlBpm = val; foundFirstTempo = true; bpm = val; }
+              perMeasureTempo[mIdx] = val;
+            }
+          }
+
+          let cur = 0, mx = 0;
+          Array.from(mEl.children).forEach(ch => {
+            if (ch.tagName === 'note') {
+              if (ch.querySelector('grace') || ch.querySelector('chord')) return;
+              const d = parseFloat(ch.querySelector('duration')?.textContent || '0') / divisions;
+              cur += d;
+              if (cur > mx) mx = cur;
+            } else if (ch.tagName === 'backup') {
+              const d = parseFloat(ch.querySelector('duration')?.textContent || '0') / divisions;
+              cur = Math.max(0, cur - d);
+            } else if (ch.tagName === 'forward') {
+              const d = parseFloat(ch.querySelector('duration')?.textContent || '0') / divisions;
+              cur += d;
+              if (cur > mx) mx = cur;
+            }
+          });
+          if (mx > perMeasureDur[mIdx]) perMeasureDur[mIdx] = mx;
+        });
+      });
+
+      let cumQ = 0;
+      let runningTempo = baseXmlBpm;
+      for (let i = 0; i < maxMeasures; i++) {
+        if (perMeasureTempo[i] > 0) runningTempo = perMeasureTempo[i];
+        const rawDur = perMeasureDur[i] > 0 ? perMeasureDur[i] : perMeasureExpected[i];
+        const tempoScale = baseXmlBpm / Math.max(1, runningTempo);
+        measureTimeline.push({
+          mIdx: i,
+          mNum: perMeasureNum[i],
+          startQ: cumQ,
+          rawDurQ: rawDur,
+          scaledDurQ: rawDur * tempoScale,
+          tempo: runningTempo,
+          tempoScale
+        });
+        cumQ += rawDur * tempoScale;
+      }
+      totalScoreQ = cumQ;
+
+      // Pass 2: Extract synth notes anchored strictly to measureTimeline[mIdx].startQ
+      partEls.forEach((partEl, pIdx) => {
+        const pid = partEl.getAttribute('id') || ('P' + (pIdx + 1));
+        synthParts.push({ id: pid, name: nameMap[pid] || pid, muted: false, volume: 0.85, inst: 'piano' });
+
+        let divisions = 1;
+        const activeTies = {};
+
+        partEl.querySelectorAll('measure').forEach((mEl, mIdx) => {
+          const mInfo = measureTimeline[mIdx];
+          if (!mInfo) return;
+          const divEl = mEl.querySelector('attributes > divisions');
+          if (divEl) {
+            const d = parseFloat(divEl.textContent);
+            if (isFinite(d) && d > 0) divisions = d;
+          }
+
+          let curInM = 0;
+          let lastNoteInM = 0;
 
           Array.from(mEl.children).forEach(ch => {
             if (ch.tagName === 'backup') {
-              const dur = parseFloat(ch.querySelector('duration')?.textContent || '0');
-              curQ = Math.max(mStartQ, curQ - dur / divisions);
+              const d = parseFloat(ch.querySelector('duration')?.textContent || '0') / divisions;
+              curInM = Math.max(0, curInM - d);
             } else if (ch.tagName === 'forward') {
-              const dur = parseFloat(ch.querySelector('duration')?.textContent || '0');
-              curQ += dur / divisions;
-              if (curQ > maxQInMeasure) maxQInMeasure = curQ;
+              const d = parseFloat(ch.querySelector('duration')?.textContent || '0') / divisions;
+              curInM += d;
             } else if (ch.tagName === 'note') {
               if (ch.querySelector('grace')) return;
               const isChord = !!ch.querySelector('chord');
               const isRest = !!ch.querySelector('rest');
-              const dur = parseFloat(ch.querySelector('duration')?.textContent || '0');
-              const durQ = dur / divisions;
-              const noteStartQ = isChord ? lastNoteQ : curQ;
+              const durQ = parseFloat(ch.querySelector('duration')?.textContent || '0') / divisions;
+              const noteOffsetInM = isChord ? lastNoteInM : curInM;
+              const scaledStartQ = mInfo.startQ + noteOffsetInM * mInfo.tempoScale;
+              const scaledDurQ = durQ * mInfo.tempoScale;
 
               if (!isRest) {
                 const pitchEl = ch.querySelector('pitch');
@@ -313,10 +474,10 @@
                   const isTieStart = ties.includes('start');
 
                   if (isTieStop && activeTies[tieKey]) {
-                    activeTies[tieKey].durQ += durQ;
+                    activeTies[tieKey].durQ += scaledDurQ;
                     if (!isTieStart) delete activeTies[tieKey];
                   } else {
-                    const nObj = { q: noteStartQ, durQ, midi, partId: pid };
+                    const nObj = { q: scaledStartQ, durQ: scaledDurQ, midi, partId: pid };
                     synthNotes.push(nObj);
                     if (isTieStart) activeTies[tieKey] = nObj;
                   }
@@ -324,19 +485,17 @@
               }
 
               if (!isChord) {
-                lastNoteQ = curQ;
-                curQ += durQ;
-                if (curQ > maxQInMeasure) maxQInMeasure = curQ;
+                lastNoteInM = curInM;
+                curInM += durQ;
               }
             }
           });
-          curQ = maxQInMeasure;
-          if (curQ > totalScoreQ) totalScoreQ = curQ;
         });
       });
 
       synthNotes.sort((a, b) => a.q - b.q);
       renderMixer();
+      updateUiValues();
     } catch (_) {}
   }
 
@@ -366,73 +525,109 @@
   function setPartInst(idx, val) { synthParts[idx].inst = val; }
   function setPartVol(idx, val) { synthParts[idx].volume = parseFloat(val); }
 
-  function synthTotalSec() { return totalScoreQ > 0 ? (totalScoreQ * 60) / Math.max(1, bpm) : 0; }
-  function synthCurSec() { return (synthCurQ * 60) / Math.max(1, bpm); }
+  function scoreTotalSec() { return totalScoreQ > 0 ? (totalScoreQ * 60) / Math.max(1, bpm) : 0; }
+  function curQToSec(q) { return (q * 60) / Math.max(1, bpm); }
 
-  function setSynthQ(q) {
-    synthCurQ = Math.max(0, Math.min(totalScoreQ, q));
+  function setInternalQ(q) {
+    stopAllActiveAudio();
+    curQ = Math.max(0, Math.min(totalScoreQ, q));
     synthNextIdx = 0;
-    while (synthNextIdx < synthNotes.length && synthNotes[synthNextIdx].q < synthCurQ - 0.01) synthNextIdx++;
+    while (synthNextIdx < synthNotes.length && synthNotes[synthNextIdx].q < curQ - 0.005) synthNextIdx++;
+    lastScanIdx = 0;
     updateSeekDisplay();
-    syncPlayheadToQ(synthCurQ);
+    syncPlayheadToQ(curQ, true);
   }
 
-  function synthTick() {
-    if (!synthPlaying) return;
-    const now = performance.now();
-    const dtSec = (now - synthLastTs) / 1000;
-    synthLastTs = now;
+  // Audio lookahead scheduler (runs ONLY in 'synth' mode)
+  function synthAudioTick() {
+    if (!isInternalPlaying || audioMode !== 'synth' || !audioCtx) return;
+    const qPerSec = (bpm / 60) * playbackRate;
+    const lookaheadQ = 0.22 * qPerSec;
+    const ctxNow = audioCtx.currentTime;
+
+    while (synthNextIdx < synthNotes.length && synthNotes[synthNextIdx].q <= curQ + lookaheadQ) {
+      const n = synthNotes[synthNextIdx++];
+      if (n.q < curQ - 0.08) continue;
+      try {
+        const delaySec = Math.max(0, (n.q - curQ) / qPerSec);
+        const durSec = n.durQ / qPerSec;
+        const pCfg = synthParts.find(p => p.id === n.partId);
+        playSynthNote(n.midi, durSec, pCfg, ctxNow + delaySec);
+      } catch (_) {}
+    }
+  }
+
+  // Unified 60fps visual loop for both 'synth' and 'silent' modes
+  function internalVisualLoop(now) {
+    if (!isInternalPlaying) return;
+    const dtSec = Math.min(0.1, Math.max(0, (now - lastFrameTs) / 1000));
+    lastFrameTs = now;
 
     const qPerSec = (bpm / 60) * playbackRate;
-    synthCurQ += dtSec * qPerSec;
+    curQ += dtSec * qPerSec;
 
-    if (loopA !== null && loopB !== null && loopB > loopA && synthCurSec() >= loopB) {
-      setSynthQ((loopA * bpm) / 60);
+    if (loopA !== null && loopB !== null && loopB > loopA && curQToSec(curQ) >= loopB) {
+      setInternalQ((loopA * bpm) / 60);
     }
 
-    if (synthCurQ >= totalScoreQ) {
-      stopSynth();
-      setSynthQ(0);
+    if (curQ >= totalScoreQ) {
+      stopInternal();
+      setInternalQ(0);
       return;
     }
 
-    const lookaheadQ = 0.25 * qPerSec;
-    const ctxNow = audioCtx ? audioCtx.currentTime : 0;
-    while (synthNextIdx < synthNotes.length && synthNotes[synthNextIdx].q <= synthCurQ + lookaheadQ) {
-      const n = synthNotes[synthNextIdx++];
-      const delaySec = Math.max(0, (n.q - synthCurQ) / qPerSec);
-      const durSec = n.durQ / qPerSec;
-      const pCfg = synthParts.find(p => p.id === n.partId);
-      playSynthNote(n.midi, durSec, pCfg, ctxNow + delaySec);
-    }
-
     updateSeekDisplay();
-    syncPlayheadToQ(synthCurQ);
+    syncPlayheadToQ(curQ, false);
+    rafId = requestAnimationFrame(internalVisualLoop);
   }
 
-  function startSynth() {
+  function startInternal() {
     if (!steps.length) { statusEl.textContent = T().pickXmlFirst; return; }
-    ensureAudioCtx();
-    synthPlaying = true;
-    synthLastTs = performance.now();
-    setSynthQ(synthCurQ);
-    if (synthTimer) clearInterval(synthTimer);
-    synthTimer = setInterval(synthTick, 25);
+    if (audioMode === 'synth') ensureAudioCtx();
+    isInternalPlaying = true;
+    lastFrameTs = performance.now();
+    setInternalQ(curQ);
+    if (synthAudioTimer) clearInterval(synthAudioTimer);
+    if (audioMode === 'synth') {
+      synthAudioTick();
+      synthAudioTimer = setInterval(synthAudioTick, 25);
+    }
+    if (rafId) cancelAnimationFrame(rafId);
+    rafId = requestAnimationFrame(internalVisualLoop);
     playBtn.textContent = T().pause;
   }
 
-  function stopSynth() {
-    synthPlaying = false;
-    if (synthTimer) { clearInterval(synthTimer); synthTimer = null; }
+  function stopInternal() {
+    isInternalPlaying = false;
+    if (synthAudioTimer) { clearInterval(synthAudioTimer); synthAudioTimer = null; }
+    if (rafId) { cancelAnimationFrame(rafId); rafId = null; }
+    stopAllActiveAudio();
     playBtn.textContent = T().play;
   }
 
-  function toggleAudioMode() {
-    if (synthPlaying) stopSynth();
+  function cycleAudioMode() {
+    if (isInternalPlaying) stopInternal();
     if (!audio.paused) audio.pause();
-    audioMode = (audioMode === 'synth') ? 'mp3' : 'synth';
+    if (rafId) { cancelAnimationFrame(rafId); rafId = null; }
+
+    if (audioMode === 'synth') {
+      audioMode = 'silent';
+      statusEl.textContent = T().modeSilentMsg;
+    } else if (audioMode === 'silent') {
+      if (audio.src) {
+        audioMode = 'mp3';
+        statusEl.textContent = T().modeMp3Msg;
+      } else {
+        audioMode = 'synth';
+        statusEl.textContent = T().modeSynthMsg;
+      }
+    } else {
+      audioMode = 'synth';
+      statusEl.textContent = T().modeSynthMsg;
+    }
     updateUiValues();
     updateSeekDisplay();
+    syncPlayheadToQ(audioMode === 'mp3' ? timeToQ(audio.currentTime || 0) : curQ, true);
   }
 
   function applyLang() {
@@ -440,12 +635,12 @@
     document.getElementById('lang-btn').textContent = t.code;
     document.getElementById('btn-xml').textContent = t.xml;
     document.getElementById('btn-audio').textContent = t.audio;
-    document.getElementById('mixer-btn').textContent = t.mixer;
+    mixerBtn.textContent = t.mixer;
     document.getElementById('lbl-zoom').textContent = t.zoom;
     document.getElementById('btn-auto').textContent = t.auto;
     document.getElementById('lbl-off').textContent = t.off;
     document.getElementById('lbl-speed').textContent = t.speed;
-    const isPlaying = audioMode === 'synth' ? synthPlaying : !audio.paused;
+    const isPlaying = (audioMode === 'mp3') ? !audio.paused : isInternalPlaying;
     playBtn.textContent = isPlaying ? t.pause : t.play;
     renderMixer();
     updateUiValues();
@@ -465,10 +660,27 @@
     document.getElementById('zoom-val').textContent = Math.round(zoom * 100) + '%';
     syncBtn.textContent = syncMode ? t.syncArmed : `${t.sync} (${syncPoints.length})`;
     syncBtn.classList.toggle('sync-armed', syncMode);
-    modeBtn.textContent = audioMode === 'synth' ? t.modeSynth : t.modeMp3;
-    modeBtn.classList.toggle('active', audioMode === 'synth');
-    document.getElementById('mp3-offset-grp').style.display = audioMode === 'mp3' ? 'flex' : 'none';
-    document.getElementById('mp3-sync-grp').style.display = audioMode === 'mp3' ? 'flex' : 'none';
+
+    modeBtn.classList.remove('active', 'silent-mode', 'mp3-mode');
+    if (audioMode === 'synth') {
+      modeBtn.textContent = t.modeSynth;
+      modeBtn.classList.add('active');
+    } else if (audioMode === 'silent') {
+      modeBtn.textContent = t.modeSilent;
+      modeBtn.classList.add('silent-mode');
+    } else {
+      modeBtn.textContent = t.modeMp3;
+      modeBtn.classList.add('mp3-mode');
+    }
+
+    mixerBtn.style.display = (audioMode === 'synth') ? 'inline-block' : 'none';
+    if (audioMode !== 'synth') mixerBar.classList.remove('open');
+    document.getElementById('mp3-offset-grp').style.display = (audioMode === 'mp3') ? 'flex' : 'none';
+    document.getElementById('mp3-sync-grp').style.display = (audioMode === 'mp3') ? 'flex' : 'none';
+
+    document.getElementById('spd-075').classList.toggle('active', Math.abs(playbackRate - 0.75) < 0.01);
+    document.getElementById('spd-09').classList.toggle('active', Math.abs(playbackRate - 0.9) < 0.01);
+    document.getElementById('spd-1').classList.toggle('active', Math.abs(playbackRate - 1.0) < 0.01);
   }
 
   function fmt(s) {
@@ -479,72 +691,27 @@
   }
 
   function updateSeekDisplay() {
-    if (audioMode === 'synth') {
-      const dur = synthTotalSec();
-      const cur = synthCurSec();
+    if (audioMode === 'mp3') {
+      const dur = audio.duration || 0;
+      const cur = audio.currentTime || 0;
       seekEl.max = dur || 100;
       seekEl.value = cur;
       timeEl.textContent = `${fmt(cur)} / ${fmt(dur)}`;
     } else {
-      const dur = audio.duration || 0;
-      const cur = audio.currentTime || 0;
+      const dur = scoreTotalSec();
+      const cur = curQToSec(curQ);
       seekEl.max = dur || 100;
       seekEl.value = cur;
       timeEl.textContent = `${fmt(cur)} / ${fmt(dur)}`;
     }
   }
 
-  function parseXmlMeta(xmlText) {
-    measureMeta = {};
-    baseXmlBpm = 120;
-    try {
-      const doc = new DOMParser().parseFromString(xmlText, 'text/xml');
-      const part = doc.querySelector('part') || doc;
-      const measures = part.querySelectorAll('measure');
-      let lastTempo = 120, foundFirstTempo = false, expectedQ = 4.0, divisions = 1;
-      measures.forEach((mEl, idx) => {
-        const mNum = Number(mEl.getAttribute('number')) || (idx + 1);
-        const divEl = mEl.querySelector('attributes > divisions');
-        if (divEl) { const d = parseFloat(divEl.textContent); if (isFinite(d) && d > 0) divisions = d; }
-        const beatsEl = mEl.querySelector('time > beats');
-        const typeEl = mEl.querySelector('time > beat-type');
-        if (beatsEl && typeEl) {
-          const b = parseFloat(beatsEl.textContent), bt = parseFloat(typeEl.textContent);
-          if (isFinite(b) && isFinite(bt) && bt > 0) expectedQ = (b * 4.0) / bt;
-        }
-        const soundEl = mEl.querySelector('sound[tempo]');
-        if (soundEl) {
-          const val = parseFloat(soundEl.getAttribute('tempo'));
-          if (isFinite(val) && val > 0) {
-            if (!foundFirstTempo) { baseXmlBpm = val; foundFirstTempo = true; bpm = val; }
-            lastTempo = val;
-          }
-        }
-        let curQ = 0, maxQ = 0;
-        Array.from(mEl.children).forEach(ch => {
-          if (ch.tagName === 'note') {
-            if (ch.querySelector('grace') || ch.querySelector('chord')) return;
-            curQ += parseFloat(ch.querySelector('duration')?.textContent || '0') / divisions;
-            if (curQ > maxQ) maxQ = curQ;
-          } else if (ch.tagName === 'backup') {
-            curQ = Math.max(0, curQ - parseFloat(ch.querySelector('duration')?.textContent || '0') / divisions);
-          } else if (ch.tagName === 'forward') {
-            curQ += parseFloat(ch.querySelector('duration')?.textContent || '0') / divisions;
-            if (curQ > maxQ) maxQ = curQ;
-          }
-        });
-        measureMeta[mNum] = { tempo: lastTempo, expectedQ, xmlQ: maxQ > 0 ? maxQ : expectedQ };
-      });
-      updateUiValues();
-    } catch (_) {}
-  }
-
   function timeToQ(t) {
-    if (syncPoints.length === 0) return ((t - offsetSec) * bpm) / 60.0;
-    if (syncPoints.length === 1) return syncPoints[0].q + ((t - syncPoints[0].t) * bpm) / 60.0;
+    if (syncPoints.length === 0) return Math.max(0, ((t - offsetSec) * bpm) / 60.0);
+    if (syncPoints.length === 1) return Math.max(0, syncPoints[0].q + ((t - syncPoints[0].t) * bpm) / 60.0);
     if (t <= syncPoints[0].t) {
       const p0 = syncPoints[0], p1 = syncPoints[1];
-      return p0.q + (t - p0.t) * ((p1.q - p0.q) / Math.max(0.01, p1.t - p0.t));
+      return Math.max(0, p0.q + (t - p0.t) * ((p1.q - p0.q) / Math.max(0.01, p1.t - p0.t)));
     }
     for (let i = 0; i < syncPoints.length - 1; i++) {
       const p0 = syncPoints[i], p1 = syncPoints[i + 1];
@@ -577,9 +744,9 @@
 
   function clearSyncPoints() {
     syncPoints = []; syncMode = false;
-    localStorage.setItem('ss_syncpoints', '[]');
+    saveSyncPointsForScore();
     updateUiValues();
-    syncPlayheadToTime(audio.currentTime || 0);
+    syncPlayheadToQ(timeToQ(audio.currentTime || 0), true);
     statusEl.textContent = T().syncCleared;
   }
 
@@ -601,9 +768,9 @@
       if (r.width === 0 && r.height === 0) continue;
       const tx = (r.left - cRect.left) + (r.width * 0.35);
       const ty = (r.top - cRect.top) + (r.height * 0.5);
-      let best = null, bestDx = 34 * zoom;
+      let best = null, bestDx = 36 * zoom;
       for (const st of steps) {
-        if (ty >= st.y + st.h * 0.45 && ty <= st.y + st.h + 75 * zoom) {
+        if (ty >= st.y + st.h * 0.35 && ty <= st.y + st.h + 115 * zoom) {
           const dx = Math.abs(tx - st.x);
           if (dx < bestDx) { bestDx = dx; best = st; }
         }
@@ -612,6 +779,7 @@
     }
   }
 
+  // Exact XML-anchored visual timeline builder (immune to pickup bars, rests, repeats, and multi-rests)
   function buildTimeline() {
     if (!osmd) return;
     clearActiveNotes();
@@ -620,72 +788,126 @@
 
     osmd.cursor.reset();
     osmd.cursor.show();
-    const raw = [];
+
+    const collected = [];
+    const seenKeys = new Set();
+    let maxSeenMIdx = -1;
     let guard = 0;
-    while (!osmd.cursor.Iterator.EndReached && guard < 25000) {
-      const ts = osmd.cursor.Iterator.currentTimeStamp;
-      const rawQ = ts ? ts.RealValue * 4.0 : 0;
-      const m = osmd.cursor.Iterator.CurrentMeasure;
-      const mNum = m ? m.MeasureNumber : 1;
-      const el = osmd.cursor.cursorElement;
-      const els = [];
-      try {
-        const gNotes = osmd.cursor.GNotesUnderCursor();
-        if (gNotes) {
-          for (const gn of gNotes) {
-            const svgEl = gn.getSVGGElement ? gn.getSVGGElement() : (gn.vfnote && gn.vfnote[0] && gn.vfnote[0].attrs ? gn.vfnote[0].attrs.el : null);
-            if (svgEl) els.push(svgEl);
+
+    while (!osmd.cursor.Iterator.EndReached && guard < 30000) {
+      const it = osmd.cursor.Iterator;
+      const mIdx = (typeof it.CurrentMeasureIndex === 'number') ? it.CurrentMeasureIndex : 0;
+      const m = it.CurrentMeasure;
+
+      // Ignore backward repeat loops so timeline stays 100% linear like the XML & audio
+      if (mIdx >= maxSeenMIdx) {
+        maxSeenMIdx = mIdx;
+        const mInfo = measureTimeline[mIdx];
+        if (mInfo) {
+          let offsetInM = 0;
+          try {
+            const vEntries = it.CurrentVoiceEntries;
+            if (vEntries && vEntries.length > 0 && vEntries[0] && vEntries[0].Timestamp) {
+              offsetInM = vEntries[0].Timestamp.RealValue * 4.0;
+            } else if (it.currentTimeStamp && m && m.AbsoluteTimestamp) {
+              offsetInM = Math.max(0, (it.currentTimeStamp.RealValue - m.AbsoluteTimestamp.RealValue) * 4.0);
+            }
+          } catch (_) {}
+
+          offsetInM = Math.max(0, Math.min(mInfo.rawDurQ - 0.001, offsetInM));
+          const key = `${mIdx}_${Math.round(offsetInM * 1000)}`;
+
+          if (!seenKeys.has(key)) {
+            seenKeys.add(key);
+            const el = osmd.cursor.cursorElement;
+            const els = [];
+            try {
+              const gNotes = osmd.cursor.GNotesUnderCursor();
+              if (gNotes) {
+                for (const gn of gNotes) {
+                  const svgEl = gn.getSVGGElement ? gn.getSVGGElement() : (gn.vfnote && gn.vfnote[0] && gn.vfnote[0].attrs ? gn.vfnote[0].attrs.el : null);
+                  if (svgEl) els.push(svgEl);
+                }
+              }
+            } catch (_) {}
+
+            if (el) {
+              const q = mInfo.startQ + offsetInM * mInfo.tempoScale;
+              collected.push({
+                q,
+                endQ: q,
+                mIdx,
+                x: el.offsetLeft + el.offsetWidth * 0.2,
+                nextX: el.offsetLeft + el.offsetWidth * 0.2,
+                y: el.offsetTop,
+                h: Math.max(el.offsetHeight, 60),
+                els,
+                lyricEls: []
+              });
+            }
           }
         }
-      } catch (_) {}
-      if (el) raw.push({ rawQ, mNum, x: el.offsetLeft + el.offsetWidth * 0.2, y: el.offsetTop, h: Math.max(el.offsetHeight, 60), els });
+      }
+
       osmd.cursor.next();
       guard++;
     }
     osmd.cursor.hide();
 
-    steps = [];
-    let fixedMeasures = 0, cumQ = 0, idx = 0;
-    while (idx < raw.length) {
-      const mNum = raw[idx].mNum;
-      let endIdx = idx;
-      while (endIdx < raw.length && raw[endIdx].mNum === mNum) endIdx++;
-      const meta = measureMeta[mNum] || { tempo: baseXmlBpm, expectedQ: 4.0, xmlQ: 4.0 };
-      const startRawQ = raw[idx].rawQ;
-      const nextRawQ = (endIdx < raw.length) ? raw[endIdx].rawQ : (raw[endIdx - 1].rawQ + 0.5);
-      const actualSpan = Math.max(0.01, nextRawQ - startRawQ);
-      const targetSpan = meta.xmlQ || meta.expectedQ;
-      if (Math.abs(actualSpan - targetSpan) > 0.05) fixedMeasures++;
-      const effectiveSpan = targetSpan;
-      const tempoRatio = baseXmlBpm / Math.max(1, meta.tempo);
-      for (let k = idx; k < endIdx; k++) {
-        const localFrac = (raw[k].rawQ - startRawQ) / actualSpan;
-        steps.push({ q: cumQ + (localFrac * effectiveSpan * tempoRatio), x: raw[k].x, y: raw[k].y, h: raw[k].h, els: raw[k].els, lyricEls: [] });
+    // Sort strictly by q and compute smooth glide targets (endQ, nextX) per step
+    collected.sort((a, b) => a.q - b.q);
+    for (let i = 0; i < collected.length; i++) {
+      const cur = collected[i];
+      const nxt = (i + 1 < collected.length) ? collected[i + 1] : null;
+      cur.endQ = nxt ? nxt.q : totalScoreQ;
+      if (nxt && Math.abs(nxt.y - cur.y) < 25 && nxt.x > cur.x) {
+        cur.nextX = nxt.x;
+      } else {
+        // Last note on a staff line: gentle short glide within the note
+        cur.nextX = cur.x + Math.min(28 * zoom, Math.max(0, (cur.endQ - cur.q) * 14 * zoom));
       }
-      cumQ += effectiveSpan * tempoRatio;
-      idx = endIdx;
     }
 
+    steps = collected;
     attachLyricsToSteps();
+    lastScanIdx = 0;
     lastLineY = -1;
+
     if (steps.length) {
       playhead.style.display = 'block';
       updateSeekDisplay();
-      syncPlayheadToQ(audioMode === 'synth' ? synthCurQ : timeToQ(audio.currentTime || 0));
-      statusEl.textContent = fixedMeasures > 0 ? T().readyFixed(fixedMeasures) : T().readySteps(steps.length);
+      const targetQ = (audioMode === 'mp3') ? timeToQ(audio.currentTime || 0) : curQ;
+      syncPlayheadToQ(targetQ, true);
+      statusEl.textContent = T().ready(measureTimeline.length, steps.length);
     }
   }
 
-  function syncPlayheadToQ(targetQ) {
+  // Smooth, forward-tracking playhead sync (no jumping, silky glide on long notes)
+  function syncPlayheadToQ(targetQ, forceSearch) {
     if (!playhead || !steps.length) return;
-    let lo = 0, hi = steps.length - 1, idx = 0;
-    while (lo <= hi) {
-      const mid = (lo + hi) >> 1;
-      if (steps[mid].q <= targetQ) { idx = mid; lo = mid + 1; } else { hi = mid - 1; }
+
+    let idx = lastScanIdx;
+    if (forceSearch || idx < 0 || idx >= steps.length || steps[idx].q > targetQ) {
+      // Binary search only on jump/seek
+      let lo = 0, hi = steps.length - 1;
+      idx = 0;
+      while (lo <= hi) {
+        const mid = (lo + hi) >> 1;
+        if (steps[mid].q <= targetQ) { idx = mid; lo = mid + 1; } else { hi = mid - 1; }
+      }
+    } else {
+      // Fast sequential single-direction scan during normal playback
+      while (idx + 1 < steps.length && steps[idx + 1].q <= targetQ) idx++;
     }
+    lastScanIdx = idx;
+
     const st = steps[idx];
+    const spanQ = Math.max(0.001, st.endQ - st.q);
+    const frac = Math.max(0, Math.min(1, (targetQ - st.q) / spanQ));
+    const drawX = st.x + (st.nextX - st.x) * frac;
+
     playhead.style.height = st.h + 'px';
-    playhead.style.transform = `translate3d(${st.x}px, ${st.y}px, 0)`;
+    playhead.style.transform = `translate3d(${drawX.toFixed(1)}px, ${st.y}px, 0)`;
 
     if (idx !== activeStepIdx) {
       clearActiveNotes();
@@ -693,13 +915,12 @@
       st.els.forEach(el => el.classList.add('active-note'));
       st.lyricEls.forEach(el => el.classList.add('active-lyric'));
     }
+
     if (Math.abs(st.y - lastLineY) > 25) {
       lastLineY = st.y;
       scoreWrap.scrollTo({ top: Math.max(0, st.y - 90), behavior: 'smooth' });
     }
   }
-
-  function syncPlayheadToTime(t) { syncPlayheadToQ(timeToQ(t)); }
 
   scoreContainer.addEventListener('click', (e) => {
     if (!steps.length) return;
@@ -708,15 +929,15 @@
     let best = null, bestDist = Infinity;
     for (const st of steps) {
       const dy = Math.abs(cy - (st.y + st.h * 0.5));
-      if (dy > st.h * 0.9) continue;
+      if (dy > st.h * 0.95) continue;
       const d = Math.abs(cx - st.x) + dy * 3;
       if (d < bestDist) { bestDist = d; best = st; }
     }
     if (!best) return;
 
-    if (audioMode === 'synth') {
+    if (audioMode !== 'mp3') {
       lastLineY = best.y;
-      setSynthQ(best.q);
+      setInternalQ(best.q);
       return;
     }
     if (!audio.src) return;
@@ -725,36 +946,49 @@
       syncPoints = syncPoints.filter(p => Math.abs(p.t - t) > 2.0 && Math.abs(p.q - best.q) > 0.5);
       syncPoints.push({ t, q: best.q });
       syncPoints.sort((a, b) => a.t - b.t);
-      localStorage.setItem('ss_syncpoints', JSON.stringify(syncPoints));
+      saveSyncPointsForScore();
       syncMode = false;
       updateUiValues();
-      syncPlayheadToTime(t);
+      syncPlayheadToQ(timeToQ(t), true);
       statusEl.textContent = `${T().locked} (${fmt(t)})`;
       return;
     }
-    let targetTime = Math.max(0, Math.min(audio.duration || 0, qToTime(best.q)));
+    const targetTime = Math.max(0, Math.min(audio.duration || 0, qToTime(best.q)));
     audio.currentTime = targetTime;
     lastLineY = best.y;
     updateSeekDisplay();
-    syncPlayheadToTime(targetTime);
+    syncPlayheadToQ(timeToQ(targetTime), true);
   });
 
   async function loadScoreFromApp() {
     try {
-      stopSynth();
+      stopInternal();
+      if (!audio.paused) audio.pause();
       statusEl.textContent = T().loadingScore;
       if (!osmd) {
-        osmd = new opensheetmusicdisplay.OpenSheetMusicDisplay('score-container', { autoResize: true, drawTitle: true, followCursor: false });
+        osmd = new opensheetmusicdisplay.OpenSheetMusicDisplay('score-container', {
+          autoResize: false,
+          drawTitle: true,
+          followCursor: false
+        });
       }
       const xmlText = await (await fetch('https://appassets.androidplatform.net/user/score.xml?t=' + Date.now())).text();
-      parseXmlMeta(xmlText);
-      parseXmlNotes(xmlText);
+      scoreFingerprint = hashString(xmlText);
+      loadSyncPointsForScore();
+      parseXmlUnified(xmlText);
+
       await osmd.load(xmlText);
+      if (osmd.EngravingRules) {
+        osmd.EngravingRules.RenderMultipleRestMeasures = false;
+      }
       osmd.zoom = zoom;
+      lastRenderWidth = scoreContainer.clientWidth;
       osmd.render();
-      synthCurQ = 0;
+
+      curQ = 0;
+      if (!audio.src && audioMode === 'mp3') audioMode = 'synth';
       buildTimeline();
-      if (!audio.src) { audioMode = 'synth'; updateUiValues(); }
+      updateUiValues();
     } catch (e) {
       statusEl.textContent = T().scoreErr + e.message;
     }
@@ -762,17 +996,19 @@
 
   async function loadAudioFromApp() {
     try {
-      stopSynth();
+      stopInternal();
       statusEl.textContent = T().loadingAudio;
       const blob = await (await fetch('https://appassets.androidplatform.net/user/audio?t=' + Date.now())).blob();
       if (audio.src && audio.src.startsWith('blob:')) URL.revokeObjectURL(audio.src);
       audio.src = URL.createObjectURL(blob);
       audio.preservesPitch = true;
       audio.playbackRate = playbackRate;
+      offsetSec = 0;
       audio.onloadedmetadata = () => {
         audioMode = 'mp3';
         updateUiValues();
         updateSeekDisplay();
+        syncPlayheadToQ(timeToQ(0), true);
         statusEl.textContent = T().audioReady;
       };
     } catch (e) {
@@ -783,50 +1019,66 @@
   window.onScorePicked = (name) => { statusEl.textContent = name; loadScoreFromApp(); };
   window.onAudioPicked = (name) => { statusEl.textContent = name; loadAudioFromApp(); };
 
+  // Safe width-only resize handler so opening Mixer never wipes the playhead
+  window.addEventListener('resize', () => {
+    if (!osmd || !steps.length) return;
+    const w = scoreContainer.clientWidth;
+    if (Math.abs(w - lastRenderWidth) < 8) return;
+    clearTimeout(resizeTimer);
+    resizeTimer = setTimeout(() => {
+      lastRenderWidth = scoreContainer.clientWidth;
+      osmd.zoom = zoom;
+      osmd.render();
+      buildTimeline();
+    }, 180);
+  });
+
   function mp3Loop() {
     if (audioMode === 'mp3' && !audio.paused) {
       if (loopA !== null && loopB !== null && loopB > loopA && audio.currentTime >= loopB) audio.currentTime = loopA;
       updateSeekDisplay();
-      syncPlayheadToTime(audio.currentTime);
+      syncPlayheadToQ(timeToQ(audio.currentTime), false);
       rafId = requestAnimationFrame(mp3Loop);
     }
   }
 
   function togglePlay() {
-    if (audioMode === 'synth') {
-      if (synthPlaying) stopSynth(); else startSynth();
+    if (audioMode !== 'mp3') {
+      if (isInternalPlaying) stopInternal(); else startInternal();
       return;
     }
     if (!audio.src) { statusEl.textContent = T().pickAudioFirst; return; }
     if (audio.paused) {
       audio.play();
       playBtn.textContent = T().pause;
+      if (rafId) cancelAnimationFrame(rafId);
       rafId = requestAnimationFrame(mp3Loop);
     } else {
       audio.pause();
       playBtn.textContent = T().play;
-      if (rafId) cancelAnimationFrame(rafId);
+      if (rafId) { cancelAnimationFrame(rafId); rafId = null; }
     }
   }
 
   function restart() {
-    if (audioMode === 'synth') { setSynthQ(0); return; }
+    if (audioMode !== 'mp3') { setInternalQ(0); return; }
     audio.currentTime = 0;
     updateSeekDisplay();
-    syncPlayheadToTime(0);
+    syncPlayheadToQ(timeToQ(0), true);
   }
 
   function onSeek(val) {
     const sec = parseFloat(val);
-    if (audioMode === 'synth') { setSynthQ((sec * bpm) / 60); return; }
+    if (audioMode !== 'mp3') { setInternalQ((sec * bpm) / 60); return; }
     audio.currentTime = sec;
     updateSeekDisplay();
-    syncPlayheadToTime(sec);
+    syncPlayheadToQ(timeToQ(sec), true);
   }
 
   function setSpeed(r) {
     playbackRate = r;
     audio.playbackRate = r;
+    updateUiValues();
     statusEl.textContent = T().speedSet(r);
   }
 
@@ -838,41 +1090,44 @@
   }
 
   function autoBpm() {
-    if (audioMode === 'mp3' && audio.duration && steps.length) {
-      const lastQ = steps[steps.length - 1].q;
-      if (lastQ > 0) {
-        bpm = Math.round((lastQ * 60) / audio.duration);
-        localStorage.setItem('ss_bpm', bpm);
-        updateUiValues();
-        statusEl.textContent = T().autoBpmSet(bpm);
-      }
+    if (audioMode === 'mp3' && audio.duration && totalScoreQ > 0) {
+      bpm = Math.round((totalScoreQ * 60) / audio.duration);
+      localStorage.setItem('ss_bpm', bpm);
+      updateUiValues();
+      statusEl.textContent = T().autoBpmSet(bpm);
     } else {
       bpm = baseXmlBpm;
+      localStorage.setItem('ss_bpm', bpm);
       updateUiValues();
+      updateSeekDisplay();
       statusEl.textContent = T().autoBpmSet(bpm);
     }
   }
 
   function changeOffset(d) {
     offsetSec = Math.round((offsetSec + d) * 10) / 10;
-    localStorage.setItem('ss_off', offsetSec);
     updateUiValues();
-    syncPlayheadToTime(audio.currentTime || 0);
+    syncPlayheadToQ(timeToQ(audio.currentTime || 0), true);
   }
 
   function changeZoom(d) {
     zoom = Math.max(0.5, Math.min(2.0, Math.round((zoom + d) * 10) / 10));
     localStorage.setItem('ss_zoom', zoom);
     updateUiValues();
-    if (osmd && steps.length) { osmd.zoom = zoom; osmd.render(); buildTimeline(); }
+    if (osmd && steps.length) {
+      lastRenderWidth = scoreContainer.clientWidth;
+      osmd.zoom = zoom;
+      osmd.render();
+      buildTimeline();
+    }
   }
 
   function setLoopA() {
-    loopA = audioMode === 'synth' ? synthCurSec() : (audio.currentTime || 0);
+    loopA = (audioMode === 'mp3') ? (audio.currentTime || 0) : curQToSec(curQ);
     statusEl.textContent = T().loopA(fmt(loopA));
   }
   function setLoopB() {
-    loopB = audioMode === 'synth' ? synthCurSec() : (audio.currentTime || 0);
+    loopB = (audioMode === 'mp3') ? (audio.currentTime || 0) : curQToSec(curQ);
     statusEl.textContent = T().loopAB(fmt(loopA || 0), fmt(loopB));
   }
   function clearLoop() { loopA = null; loopB = null; statusEl.textContent = T().loopCleared; }
