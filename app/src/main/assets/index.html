@@ -501,9 +501,11 @@
       const doc = new DOMParser().parseFromString(xmlText, 'text/xml');
       const part = doc.querySelector('part') || doc;
       const measures = part.querySelectorAll('measure');
-      let lastTempo = 120, foundFirstTempo = false, expectedQ = 4.0;
+      let lastTempo = 120, foundFirstTempo = false, expectedQ = 4.0, divisions = 1;
       measures.forEach((mEl, idx) => {
         const mNum = Number(mEl.getAttribute('number')) || (idx + 1);
+        const divEl = mEl.querySelector('attributes > divisions');
+        if (divEl) { const d = parseFloat(divEl.textContent); if (isFinite(d) && d > 0) divisions = d; }
         const beatsEl = mEl.querySelector('time > beats');
         const typeEl = mEl.querySelector('time > beat-type');
         if (beatsEl && typeEl) {
@@ -518,7 +520,20 @@
             lastTempo = val;
           }
         }
-        measureMeta[mNum] = { tempo: lastTempo, expectedQ };
+        let curQ = 0, maxQ = 0;
+        Array.from(mEl.children).forEach(ch => {
+          if (ch.tagName === 'note') {
+            if (ch.querySelector('grace') || ch.querySelector('chord')) return;
+            curQ += parseFloat(ch.querySelector('duration')?.textContent || '0') / divisions;
+            if (curQ > maxQ) maxQ = curQ;
+          } else if (ch.tagName === 'backup') {
+            curQ = Math.max(0, curQ - parseFloat(ch.querySelector('duration')?.textContent || '0') / divisions);
+          } else if (ch.tagName === 'forward') {
+            curQ += parseFloat(ch.querySelector('duration')?.textContent || '0') / divisions;
+            if (curQ > maxQ) maxQ = curQ;
+          }
+        });
+        measureMeta[mNum] = { tempo: lastTempo, expectedQ, xmlQ: maxQ > 0 ? maxQ : expectedQ };
       });
       updateUiValues();
     } catch (_) {}
@@ -635,13 +650,13 @@
       const mNum = raw[idx].mNum;
       let endIdx = idx;
       while (endIdx < raw.length && raw[endIdx].mNum === mNum) endIdx++;
-      const meta = measureMeta[mNum] || { tempo: baseXmlBpm, expectedQ: 4.0 };
+      const meta = measureMeta[mNum] || { tempo: baseXmlBpm, expectedQ: 4.0, xmlQ: 4.0 };
       const startRawQ = raw[idx].rawQ;
       const nextRawQ = (endIdx < raw.length) ? raw[endIdx].rawQ : (raw[endIdx - 1].rawQ + 0.5);
       const actualSpan = Math.max(0.01, nextRawQ - startRawQ);
-      const overflow = actualSpan > meta.expectedQ + 0.05;
-      if (overflow) fixedMeasures++;
-      const effectiveSpan = overflow ? meta.expectedQ : actualSpan;
+      const targetSpan = meta.xmlQ || meta.expectedQ;
+      if (Math.abs(actualSpan - targetSpan) > 0.05) fixedMeasures++;
+      const effectiveSpan = targetSpan;
       const tempoRatio = baseXmlBpm / Math.max(1, meta.tempo);
       for (let k = idx; k < endIdx; k++) {
         const localFrac = (raw[k].rawQ - startRawQ) / actualSpan;
